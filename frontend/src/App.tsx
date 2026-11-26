@@ -13,6 +13,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { SecurityPage } from "./pages/SecurityPage";
 import { SecurityAuthPage } from "./pages/SecurityAuthPage";
 import { SecurityEncryptionPage } from "./pages/SecurityEncryptionPage";
+import { SecurityFootagePage } from "./pages/SecurityFootagePage";
 import {
   Avatar,
   Badge,
@@ -202,6 +203,7 @@ export default function App() {
         <Route path="security" element={<SecurityPage />} />
         <Route path="security/auth" element={<SecurityAuthPage />} />
         <Route path="security/encryption" element={<SecurityEncryptionPage />} />
+        <Route path="security/footage" element={<SecurityFootagePage />} />
         <Route path="dev/components" element={<ComponentsPage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>

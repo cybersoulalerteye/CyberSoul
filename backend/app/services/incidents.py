@@ -1,0 +1,362 @@
+"""Incident lifecycle, transition rules, deduplication, and audit orchestration."""
+
+from datetime import datetime, timezone
+from hashlib import sha256
+from uuid import UUID
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..errors import ApiError
+from ..models import (
+    Detection,
+    Evidence,
+    Incident,
+    IncidentAction,
+    Site,
+    User,
+)
+from ..rules.priority import PriorityRuleEngine
+from ..repositories.auth import AuditRepository, UserRepository
+from ..repositories.incidents import (
+    DetectionRepository,
+    EvidenceRepository,
+    IncidentActionRepository,
+    IncidentRepository,
+    ProcessingJobRepository,
+    VideoAssetRepository,
+)
+
+ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    "new": {"assigned"},
+    "assigned": {"acknowledged"},
+    "acknowledged": {"investigating"},
+    "investigating": {"escalated", "resolved"},
+    "escalated": {"investigating", "resolved"},
+    "resolved": {"closed"},
+    "closed": set(),
+}
+
+DETECTION_GROUP_WINDOW_S = 30
+
+
+class IncidentService:
+    def __init__(self, session: Session, *, allow_uncertain_resolution: bool = False) -> None:
+        self.session = session
+        self.allow_uncertain_resolution = allow_uncertain_resolution
+        self.incidents = IncidentRepository(session)
+        self.evidence = EvidenceRepository(session)
+        self.actions = IncidentActionRepository(session)
+        self.detections = DetectionRepository(session)
+        self.jobs = ProcessingJobRepository(session)
+        self.assets = VideoAssetRepository(session)
+        self.users = UserRepository(session)
+        self.audit = AuditRepository(session)
+
+    def list_incidents(self, site_ids: set[UUID], **filters) -> list[Incident]:
+        requested_site = filters.pop("site", None)
+        if requested_site is not None and requested_site not in site_ids:
+            raise ApiError("forbidden", "You do not have permission to access this site.", 403)
+        return self.incidents.search(site_ids, site_id=requested_site, **filters)
+
+    def get_incident(self, incident_id: str, site_ids: set[UUID]) -> Incident:
+        incident = self.incidents.get_for_sites(incident_id, site_ids)
+        if incident is None:
+            raise ApiError("incident_not_found", "Incident not found.", 404)
+        return incident
+
+    def create(
+        self,
+        actor: User,
+        site_ids: set[UUID],
+        *,
+        site_id: UUID,
+        source_id: UUID | None,
+        video_asset_id: UUID | None,
+        detection_ids: list[UUID] | None,
+        clip_start_s: float | None,
+        clip_end_s: float | None,
+        incident_type: str,
+        ip: str | None,
+    ) -> tuple[Incident, bool]:
+        self._require_operator(actor)
+        if site_id not in site_ids:
+            raise ApiError("forbidden", "You do not have permission to access this site.", 403)
+        site = self.session.get(Site, site_id)
+        if site is None or site.org_id != actor.org_id:
+            raise ApiError("not_found", "Site not found.", 404)
+
+        detections: list[Detection] = []
+        if detection_ids:
+            detections = self.detections.get_group_for_sites(detection_ids, site_ids)
+            if len(detections) != len(set(detection_ids)):
+                raise ApiError("invalid_detections", "One or more detections are unavailable.", 422)
+            asset_ids = {item.video_asset_id for item in detections}
+            if len(asset_ids) != 1:
+                raise ApiError("invalid_detection_group", "Detections must belong to one recorded asset.", 422)
+            video_asset_id = next(iter(asset_ids))
+            jobs = self.jobs.for_assets(
+                {item.processing_job_id for item in detections}, asset_ids
+            )
+            job_by_id = {item.id: item for item in jobs}
+            if any(
+                item.processing_job_id not in job_by_id
+                or job_by_id[item.processing_job_id].video_asset_id != video_asset_id
+                or job_by_id[item.processing_job_id].status != "completed"
+                for item in detections
+            ):
+                raise ApiError("unaccepted_detections", "Detections must come from completed processing jobs.", 422)
+            frames = [float(item.frame_ts_s) for item in detections]
+            start = min(frames)
+            end = max(frames)
+            if int(start // DETECTION_GROUP_WINDOW_S) != int(end // DETECTION_GROUP_WINDOW_S):
+                raise ApiError("invalid_detection_group", "Detections must fall within one 30-second group.", 422)
+            trackers = {item.tracker_id for item in detections}
+            labels = {item.label for item in detections}
+            if len(trackers) != 1 or (None in trackers and len(labels) != 1):
+                raise ApiError("invalid_detection_group", "Detections must share a tracker or untracked label.", 422)
+            group_identity = next(iter(trackers)) or next(iter(labels))
+            group_basis = f"tracker:{group_identity}"
+            bucket = int(start // DETECTION_GROUP_WINDOW_S)
+            clip_start_s, clip_end_s = start, end
+        else:
+            group_basis = f"clip:{clip_start_s:.3f}:{clip_end_s:.3f}"
+            bucket = 0
+
+        asset = self.assets.get_for_sites(video_asset_id, site_ids) if video_asset_id else None
+        if asset is None or asset.site_id != site_id:
+            raise ApiError("invalid_evidence", "Recorded evidence does not belong to this site.", 422)
+        if asset.status != "ready":
+            raise ApiError("invalid_evidence", "Recorded evidence is not ready for review.", 422)
+        if clip_start_s is None or clip_end_s is None or clip_start_s < 0 or clip_end_s < clip_start_s:
+            raise ApiError("invalid_evidence", "Evidence clip bounds are invalid.", 422)
+        if asset.duration_s is not None and clip_end_s > asset.duration_s:
+            raise ApiError("invalid_evidence", "Evidence clip exceeds the recorded asset duration.", 422)
+        if source_id is None:
+            source_id = asset.source_id
+        elif source_id != asset.source_id:
+            raise ApiError("invalid_source", "Source does not match the recorded asset.", 422)
+
+        rule = PriorityRuleEngine(self.session).select_rule(site_id, incident_type)
+        if rule is None:
+            raise ApiError("no_matching_rule", "No enabled priority rule matches this incident type.", 422)
+        priority_reason = f"Matched rule: {rule.name}"
+        dedupe_key = sha256(
+            f"{site_id}:{asset.id}:{incident_type}:{group_basis}:{bucket}".encode("utf-8")
+        ).hexdigest()
+        existing = self.incidents.get_by_dedupe_key_for_sites(dedupe_key, site_ids)
+        if existing is not None:
+            return existing, False
+
+        incident = Incident(
+            site_id=site_id,
+            source_id=source_id,
+            video_asset_id=asset.id,
+            type=incident_type,
+            priority=rule.priority,
+            priority_reason=priority_reason,
+            status="new",
+            dedupe_key=dedupe_key,
+            related_ids_json=[],
+        )
+        self.session.add(incident)
+        try:
+            self.session.flush()
+            self.session.add(Evidence(
+                incident_id=incident.id,
+                video_asset_id=asset.id,
+                clip_start_s=clip_start_s,
+                clip_end_s=clip_end_s,
+                # Logical reference to the source asset and clip bounds; no copy is made here.
+                storage_key=f"asset:{asset.id}#{clip_start_s:.3f}-{clip_end_s:.3f}",
+            ))
+            self._action(actor, incident, "created", {
+                "source": "detections" if detections else "recorded_evidence",
+                "detection_ids": [str(item.id) for item in detections],
+                "rule_id": str(rule.id),
+                "priority_reason": priority_reason,
+            })
+            self._audit(actor, incident, "incident.created", ip, {
+                "status": "new", "priority": incident.priority, "rule_id": str(rule.id)
+            })
+            self._commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            existing = self.incidents.get_by_dedupe_key_for_sites(dedupe_key, site_ids)
+            if existing is not None:
+                return existing, False
+            raise ApiError("incident_conflict", "Incident could not be created.", 409) from exc
+        return incident, True
+
+    def change_status(self, actor: User, incident: Incident, status: str, ip: str | None,
+                      note: str | None = None) -> Incident:
+        self._require_mutable(actor, incident)
+        allowed = ALLOWED_TRANSITIONS[incident.status]
+        if status not in allowed:
+            raise ApiError("invalid_transition", "Incident status transition is not allowed.", 409,
+                           {"from": incident.status, "to": status, "allowed": sorted(allowed)})
+        if status == "assigned" and incident.owner_user_id is None:
+            raise ApiError("assignment_required", "Assign an owner before moving this incident to Assigned.", 409,
+                           {"allowed": sorted(allowed)})
+        if status == "resolved":
+            label_ok = incident.review_label in {"genuine", "duplicate"}
+            uncertain_ok = (self.allow_uncertain_resolution and incident.review_label == "uncertain" and bool(note))
+            if not (label_ok or uncertain_ok):
+                raise ApiError("resolution_requires_label", "Resolve requires a genuine or duplicate review label.", 409,
+                               {"required_labels": ["genuine", "duplicate"],
+                                "uncertain_resolution_requires_note": self.allow_uncertain_resolution})
+        previous = incident.status
+        incident.status = status
+        if status == "closed":
+            incident.closed_at = datetime.now(timezone.utc)
+        self._action(actor, incident, "status_changed", {"from": previous, "to": status, "note": note})
+        self._audit(actor, incident, "incident.status_changed", ip, {"from": previous, "to": status})
+        if status == "escalated":
+            self._audit(actor, incident, "incident.escalated", ip, {"reason": note or ""})
+        self._commit()
+        return incident
+
+    def label(self, actor: User, incident: Incident, review_label: str,
+              related_incident_id: str | None, site_ids: set[UUID], ip: str | None,
+              note: str | None = None) -> Incident:
+        self._require_mutable(actor, incident)
+        previous = incident.review_label
+        related: Incident | None = None
+        if related_incident_id:
+            related = self.get_incident(related_incident_id, site_ids)
+            if related.id == incident.id:
+                raise ApiError("invalid_related_incident", "An incident cannot be related to itself.", 422)
+            if related.site_id != incident.site_id:
+                raise ApiError("invalid_related_incident", "Related incidents must belong to the same site.", 422)
+            if related.status == "closed":
+                raise ApiError("incident_closed", "Closed incidents are read-only.", 409,
+                               {"allowed": []})
+        if review_label == "duplicate" and related is None:
+            raise ApiError("related_incident_required", "Choose the incident this one duplicates.", 422)
+        if review_label != "duplicate" and related is not None:
+            raise ApiError("unexpected_related_incident", "A related incident is only valid for a duplicate label.", 422)
+        uncertain_ok = self.allow_uncertain_resolution and review_label == "uncertain" and bool(note)
+        if incident.status == "resolved" and review_label not in {"genuine", "duplicate"} and not uncertain_ok:
+            raise ApiError("resolution_requires_label", "A resolved incident must retain a genuine or duplicate label.", 409)
+        incident.review_label = review_label
+        payload = {"from": previous, "to": review_label,
+                   "related_incident_id": related.id if related else None, "note": note}
+        self._action(actor, incident, "labeled", payload)
+        if related is not None:
+            self._link_related(incident, related)
+            self._action(actor, related, "related_incident_linked", {"incident_id": incident.id})
+            self._audit(actor, related, "incident.related_linked", ip, {"incident_id": incident.id})
+        self._audit(actor, incident, "incident.labeled", ip, payload)
+        self._commit()
+        return incident
+
+    def assign(self, actor: User, incident: Incident, owner_user_id: UUID,
+               site_ids: set[UUID], ip: str | None) -> Incident:
+        self._require_mutable(actor, incident)
+        if incident.owner_user_id is not None:
+            raise ApiError("already_assigned", "Incident already has an owner.", 409,
+                           {"owner_user_id": str(incident.owner_user_id)})
+        if incident.status != "new":
+            raise ApiError("invalid_transition", "Only a new incident can be assigned.", 409,
+                           {"from": incident.status, "to": "assigned", "allowed": ["assigned"] if incident.status == "new" else []})
+        owner = self.session.get(User, owner_user_id)
+        if owner is None or owner.org_id != actor.org_id or not owner.is_active:
+            raise ApiError("invalid_owner", "Owner is unavailable.", 422)
+        if owner.role not in {"admin", "manager", "operator"}:
+            raise ApiError("invalid_owner", "Owner must have an operational role.", 422)
+        if owner.role not in {"admin", "manager"} and incident.site_id not in self.users.assigned_site_ids(owner.id):
+            raise ApiError("invalid_owner", "Owner is not assigned to this site.", 422)
+        if incident.site_id not in site_ids:
+            raise ApiError("forbidden", "You do not have permission to access this site.", 403)
+        incident.owner_user_id = owner.id
+        previous = incident.status
+        incident.status = "assigned"
+        self._action(actor, incident, "assigned", {"owner_user_id": str(owner.id), "from": previous})
+        self._audit(actor, incident, "incident.assigned", ip, {
+            "owner_user_id": str(owner.id), "from": previous, "to": "assigned"
+        })
+        self._commit()
+        return incident
+
+    def add_note(self, actor: User, incident: Incident, text: str, ip: str | None) -> IncidentAction:
+        self._require_mutable(actor, incident)
+        incident.updated_at = datetime.now(timezone.utc)
+        action = self._action(actor, incident, "noted", {"text": text})
+        self._audit(actor, incident, "incident.noted", ip, {"note_length": len(text)})
+        self._commit()
+        return action
+
+    def escalate(self, actor: User, incident: Incident, reason: str, ip: str | None) -> Incident:
+        self._require_mutable(actor, incident)
+        return self.change_status(actor, incident, "escalated", ip, note=reason)
+
+    def detail(self, incident: Incident, site_ids: set[UUID]) -> dict:
+        return {
+            "incident": self.serialize(incident),
+            "evidence": [{
+                "id": str(item.id), "video_asset_id": str(item.video_asset_id),
+                "clip_start_s": item.clip_start_s, "clip_end_s": item.clip_end_s,
+                "created_at": item.created_at.isoformat(),
+            } for item in self.evidence.for_incident(incident.id, site_ids)],
+            "actions": [self.serialize_action(item) for item in self.actions.for_incident(incident.id, site_ids)],
+            "related": [{"id": item_id} for item_id in incident.related_ids_json],
+        }
+
+    @staticmethod
+    def serialize(incident: Incident) -> dict:
+        return {
+            "id": incident.id, "site_id": str(incident.site_id),
+            "source_id": str(incident.source_id) if incident.source_id else None,
+            "video_asset_id": str(incident.video_asset_id) if incident.video_asset_id else None,
+            "type": incident.type, "priority": incident.priority,
+            "priority_reason": incident.priority_reason, "status": incident.status,
+            "review_label": incident.review_label,
+            "owner_user_id": str(incident.owner_user_id) if incident.owner_user_id else None,
+            "related_ids": list(incident.related_ids_json or []),
+            "created_at": incident.created_at.isoformat(),
+            "updated_at": incident.updated_at.isoformat(),
+            "closed_at": incident.closed_at.isoformat() if incident.closed_at else None,
+        }
+
+    @staticmethod
+    def serialize_action(action: IncidentAction) -> dict:
+        return {
+            "id": str(action.id), "incident_id": action.incident_id,
+            "user_id": str(action.user_id), "action_type": action.action_type,
+            "payload": action.payload_json, "created_at": action.created_at.isoformat(),
+        }
+
+    def _action(self, actor: User, incident: Incident, action_type: str, payload: dict) -> IncidentAction:
+        action = IncidentAction(incident_id=incident.id, user_id=actor.id,
+                                action_type=action_type, payload_json=payload)
+        self.session.add(action)
+        return action
+
+    def _audit(self, actor: User, incident: Incident, action: str,
+               ip: str | None, details: dict) -> None:
+        self.audit.record(action=action, object_type="incident", object_id=incident.id,
+                          user_id=actor.id, org_id=actor.org_id, ip=ip, details=details)
+
+    def _link_related(self, left: Incident, right: Incident) -> None:
+        if right.id not in left.related_ids_json:
+            left.related_ids_json = [*left.related_ids_json, right.id]
+        if left.id not in right.related_ids_json:
+            right.related_ids_json = [*right.related_ids_json, left.id]
+
+    @staticmethod
+    def _require_operator(actor: User) -> None:
+        if actor.role == "viewer":
+            raise ApiError("forbidden", "You do not have permission to modify incidents.", 403)
+
+    def _require_mutable(self, actor: User, incident: Incident) -> None:
+        self._require_operator(actor)
+        if incident.status == "closed":
+            raise ApiError("incident_closed", "Closed incidents are read-only.", 409,
+                           {"allowed": []})
+
+    def _commit(self) -> None:
+        try:
+            self.session.commit()
+        except Exception:
+            self.session.rollback()
+            raise

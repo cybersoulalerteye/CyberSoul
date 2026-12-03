@@ -143,3 +143,6 @@ The Flask API uses signed session cookies with the user ID reloaded from the
 database on every request. Passwords use bcrypt. See
 `README-03-authentication.md` for roles, site scoping, audit events, and the
 prototype limits of this implementation.
+
+The site-scoped incident lifecycle is documented in
+`README-04-incident-lifecycle.md`.

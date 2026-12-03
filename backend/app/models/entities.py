@@ -167,6 +167,8 @@ class Incident(Base):
     status: Mapped[str] = enum_column("incident_status", "new", "assigned", "acknowledged", "investigating", "escalated", "resolved", "closed")
     review_label: Mapped[str | None] = enum_column("incident_review_label", "genuine", "false_positive", "duplicate", "uncertain", nullable=True)
     owner_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
+    dedupe_key: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
+    related_ids_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

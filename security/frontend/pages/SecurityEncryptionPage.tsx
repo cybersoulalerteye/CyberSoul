@@ -1,7 +1,7 @@
 import { ArrowLeft, Info } from "lucide-react";
 import { Link } from "react-router-dom";
-import { DataProvenanceBadge, SecurityStatusBadge } from "../components/ui";
-import type { SecurityStatus } from "../data/securityMock";
+import { DataProvenanceBadge, SecurityStatusBadge } from "@frontend/components/ui";
+import type { SecurityStatus } from "@security/data/securityMock";
 
 type Item = { title: string; value: string; status: SecurityStatus; definition: string; checked?: string; evidence?: string; link?: string };
 const cards: Item[] = [

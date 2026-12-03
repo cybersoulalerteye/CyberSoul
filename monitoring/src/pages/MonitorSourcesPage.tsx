@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, EmptyState, Select } from "../components/ui";
-import { initialMockEvidence } from "../data/evidenceMock";
-import { getMockIncidentStore } from "../data/incidentsMock";
-import { initialSites, initialSources } from "../data/sourcesMock";
-import { PipelineBoundaryNotice, SourceHealthBadge } from "../components/monitoring/MonitoringTrust";
+import { Button, DataProvenanceBadge, EmptyState, Select } from "@frontend/components/ui";
+import { initialMockEvidence } from "@frontend/data/evidenceMock";
+import { getMockIncidentStore } from "@frontend/data/incidentsMock";
+import { initialSites, initialSources } from "@frontend/data/sourcesMock";
+import { PipelineBoundaryNotice, SourceHealthBadge } from "@monitoring/components/MonitoringTrust";
 
 type Health = "active" | "stale" | "offline" | "not-configured";
 type SourceHealth = (typeof initialSources)[number] & { site: string; health: Health; lastFrame: string | null; age: number | null; fps: string; queue: number; logs: string[] };

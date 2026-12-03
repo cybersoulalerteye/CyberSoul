@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, EmptyState, Modal, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui";
-import { initialMockEvidence, type EvidenceRecord } from "../data/evidenceMock";
-import { JobStatusBadge, LiveDot, MetricWithDefinition, PipelineBoundaryNotice } from "../components/monitoring/MonitoringTrust";
+import { Button, DataProvenanceBadge, EmptyState, Modal, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@frontend/components/ui";
+import { initialMockEvidence, type EvidenceRecord } from "@frontend/data/evidenceMock";
+import { JobStatusBadge, LiveDot, MetricWithDefinition, PipelineBoundaryNotice } from "@monitoring/components/MonitoringTrust";
 
 type JobStatus = "queued" | "processing" | "completed" | "failed";
 type Job = { id: string; evidence: EvidenceRecord; status: JobStatus; queuedAt: string; startedAt: string | null; completedAt: string | null; duration: number | null; progress: number; errorCode: string | null; retrySupported: boolean; logs: { at: string; message: string }[] };

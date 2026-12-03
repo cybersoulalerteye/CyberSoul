@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, Eye, FileClock, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, Field, Input, Modal, Select, Textarea } from "../components/ui";
+import { Button, DataProvenanceBadge, Field, Input, Modal, Select, Textarea } from "@frontend/components/ui";
 
 type AuditEntry = { time: string; actor: string; action: string; scope: string; details: string };
 const sites = ["North Campus", "Harbor Site", "West Yard", "East Annex"];

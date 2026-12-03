@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { DataProvenanceBadge, EmptyState, Select } from "../components/ui";
-import { getMockIncidentStore } from "../data/incidentsMock";
-import type { IncidentSummary } from "../data/incidentsMock";
-import { initialSites, initialSources } from "../data/sourcesMock";
+import { DataProvenanceBadge, EmptyState, Select } from "@frontend/components/ui";
+import { getMockIncidentStore } from "@frontend/data/incidentsMock";
+import type { IncidentSummary } from "@frontend/data/incidentsMock";
+import { initialSites, initialSources } from "@frontend/data/sourcesMock";
 
 type Rag = "green" | "amber" | "red";
 type MatrixRow = { site: string; source: string; incidents1h: number; incidents24h: number; status: string; stale: boolean };

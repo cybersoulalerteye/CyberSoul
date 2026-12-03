@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowUp, CheckCircle2, CircleDot, RefreshCw, UserRound, Video } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, Skeleton } from "../components/ui";
-import { getMockIncidentStore } from "../data/incidentsMock";
-import { initialMockEvidence } from "../data/evidenceMock";
-import { LiveDot } from "../components/monitoring/MonitoringTrust";
+import { Button, DataProvenanceBadge, Skeleton } from "@frontend/components/ui";
+import { getMockIncidentStore } from "@frontend/data/incidentsMock";
+import { initialMockEvidence } from "@frontend/data/evidenceMock";
+import { LiveDot } from "@monitoring/components/MonitoringTrust";
 
 type EventType = "incident.created" | "incident.labeled" | "incident.assigned" | "incident.status_changed" | "job.failed" | "job.completed";
 type FeedEvent = { id: string; type: EventType; timestamp: string; summary: string; link: string; severity?: "high" | "medium" | "low" };

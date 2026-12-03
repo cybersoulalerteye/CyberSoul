@@ -1,8 +1,8 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowLeft, Info, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, Field, Input, SecurityStatusBadge } from "../components/ui";
-import type { SecurityStatus } from "../data/securityMock";
+import { Button, DataProvenanceBadge, Field, Input, SecurityStatusBadge } from "@frontend/components/ui";
+import type { SecurityStatus } from "@security/data/securityMock";
 
 const allowed = ["mp4", "mov", "webm"];
 const maxBytes = 250 * 1024 * 1024;

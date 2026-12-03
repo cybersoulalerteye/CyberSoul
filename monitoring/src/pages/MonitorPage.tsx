@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, RefreshCw, Siren } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Badge, Button, DataProvenanceBadge, EmptyState, Skeleton } from "../components/ui";
-import { getMockIncidentStore } from "../data/incidentsMock";
-import type { IncidentSummary } from "../data/incidentsMock";
-import { initialMockEvidence } from "../data/evidenceMock";
-import { initialSources, initialSites } from "../data/sourcesMock";
-import { getMockDashboardSummary } from "../data/dashboardMock";
-import { RAGStatusBanner, PipelineBoundaryNotice, LiveDot, SourceHealthBadge, MetricWithDefinition } from "../components/monitoring/MonitoringTrust";
+import { Badge, Button, DataProvenanceBadge, EmptyState, Skeleton } from "@frontend/components/ui";
+import { getMockIncidentStore } from "@frontend/data/incidentsMock";
+import type { IncidentSummary } from "@frontend/data/incidentsMock";
+import { initialMockEvidence } from "@frontend/data/evidenceMock";
+import { initialSources, initialSites } from "@frontend/data/sourcesMock";
+import { getMockDashboardSummary } from "@frontend/data/dashboardMock";
+import { RAGStatusBanner, PipelineBoundaryNotice, LiveDot, SourceHealthBadge, MetricWithDefinition } from "@monitoring/components/MonitoringTrust";
 
 type PipelineState = "active" | "stale" | "offline" | "not-configured";
 const statuses = ["new", "assigned", "acknowledged", "investigating", "escalated"] as const;

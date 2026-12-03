@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Info } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, Field, Input, Modal, Select, SecurityStatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, Toast } from "../components/ui";
-import type { SecurityStatus } from "../data/securityMock";
+import { Button, DataProvenanceBadge, Field, Input, Modal, Select, SecurityStatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, Toast } from "@frontend/components/ui";
+import type { SecurityStatus } from "@security/data/securityMock";
 
 type RecoveryItem = { label: string; value: string; status: SecurityStatus; definition: string };
 type SecurityIncident = { id: string; severity: "Low" | "Medium" | "High" | "Critical"; summary: string; systems: string; actions: string; reporter: string; notify: string; status: "Open" | "Investigating" | "Contained" | "Resolved" | "Closed"; opened: string; resolved: string };

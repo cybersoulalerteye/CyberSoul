@@ -2,7 +2,7 @@ import { AlertTriangle, Info, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "./Button";
 import type { SourceStatus } from "../../data/sourcesMock";
-import type { SecurityStatus } from "../../data/securityMock";
+import type { SecurityStatus } from "@security/data/securityMock";
 import { Modal } from "./Modal";
 import { Field, Input, Textarea } from "./FormControls";
 

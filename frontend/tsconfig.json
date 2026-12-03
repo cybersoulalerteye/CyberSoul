@@ -10,12 +10,18 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@frontend/*": ["src/*"],
+      "@monitoring/*": ["../monitoring/src/*"],
+      "@security/*": ["../security/frontend/*"]
+    },
     "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"],
+  "include": ["src", "../monitoring/src", "../security/frontend"],
   "references": []
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, EmptyState, Modal } from "../components/ui";
-import { appendSecurityAuditRecord } from "../data/securityAuditMock";
+import { Button, DataProvenanceBadge, EmptyState, Modal } from "@frontend/components/ui";
+import { appendSecurityAuditRecord } from "@security/data/securityAuditMock";
 
 type Channel = { key: string; name: string; status: "active" | "degraded" | "not-configured"; lastSent: string | null; rate: number | null };
 type Delivery = { id: string; timestamp: string; incidentId: string; channel: string; recipient: string; status: "delivered" | "failed" | "queued" | "not-configured"; error: string; payload: string };

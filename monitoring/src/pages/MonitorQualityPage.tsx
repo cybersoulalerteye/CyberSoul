@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Badge, DataProvenanceBadge, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui";
-import { BacklogWarning, MetricWithDefinition, QualityNotAccuracyNote } from "../components/monitoring/MonitoringTrust";
-import { initialMockIncidents, type IncidentSummary } from "../data/incidentsMock";
-import { initialSites } from "../data/sourcesMock";
+import { Badge, DataProvenanceBadge, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@frontend/components/ui";
+import { BacklogWarning, MetricWithDefinition, QualityNotAccuracyNote } from "@monitoring/components/MonitoringTrust";
+import { initialMockIncidents, type IncidentSummary } from "@frontend/data/incidentsMock";
+import { initialSites } from "@frontend/data/sourcesMock";
 
 type LabelKey = "genuine" | "false-positive" | "duplicate" | "uncertain";
 const labelNames: Record<LabelKey, string> = { genuine: "Genuine", "false-positive": "False positive", duplicate: "Duplicate", uncertain: "Uncertain" };

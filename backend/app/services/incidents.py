@@ -78,6 +78,9 @@ class IncidentService:
         clip_end_s: float | None,
         incident_type: str,
         ip: str | None,
+        priority_override: str | None = None,
+        priority_reason_override: str | None = None,
+        dedupe_identity: str | None = None,
     ) -> tuple[Incident, bool]:
         self._require_operator(actor)
         if site_id not in site_ids:
@@ -116,7 +119,7 @@ class IncidentService:
             if len(trackers) != 1 or (None in trackers and len(labels) != 1):
                 raise ApiError("invalid_detection_group", "Detections must share a tracker or untracked label.", 422)
             group_identity = next(iter(trackers)) or next(iter(labels))
-            group_basis = f"tracker:{group_identity}"
+            group_basis = f"evaluated:{dedupe_identity}" if dedupe_identity else f"tracker:{group_identity}"
             bucket = int(start // DETECTION_GROUP_WINDOW_S)
             clip_start_s, clip_end_s = start, end
         else:
@@ -137,10 +140,15 @@ class IncidentService:
         elif source_id != asset.source_id:
             raise ApiError("invalid_source", "Source does not match the recorded asset.", 422)
 
-        rule = PriorityRuleEngine(self.session).select_rule(site_id, incident_type)
+        rule = PriorityRuleEngine(self.session).select_rule(site_id, incident_type, actor.org_id)
         if rule is None:
             raise ApiError("no_matching_rule", "No enabled priority rule matches this incident type.", 422)
-        priority_reason = f"Matched rule: {rule.name}"
+        from ..rules.priority import PriorityRuleEngine
+        explanation = PriorityRuleEngine.explain(
+            rule, persistence_s=(max(item.frame_ts_s for item in detections) - min(item.frame_ts_s for item in detections)) if detections else 0,
+            at=asset.captured_at or datetime.now(timezone.utc), timezone_name=site.timezone,
+        )
+        priority_reason = priority_reason_override or f"{explanation['priority_reason']} (rule: {rule.name})"
         dedupe_key = sha256(
             f"{site_id}:{asset.id}:{incident_type}:{group_basis}:{bucket}".encode("utf-8")
         ).hexdigest()
@@ -153,7 +161,7 @@ class IncidentService:
             source_id=source_id,
             video_asset_id=asset.id,
             type=incident_type,
-            priority=rule.priority,
+            priority=priority_override or explanation["priority"],
             priority_reason=priority_reason,
             status="new",
             dedupe_key=dedupe_key,

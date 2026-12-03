@@ -3,6 +3,8 @@
 from flask import Blueprint
 
 from .health import health_blueprint
+from .incidents import incidents_blueprint
 
 api_blueprint = Blueprint("api", __name__)
 api_blueprint.register_blueprint(health_blueprint)
+api_blueprint.register_blueprint(incidents_blueprint, url_prefix="/incidents")

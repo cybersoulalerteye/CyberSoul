@@ -46,6 +46,8 @@ The database schema and migrations are documented in
 [backend/README-02-database-schema.md](backend/README-02-database-schema.md).
 Authentication, users, and site authorization are documented in
 [backend/README-03-authentication.md](backend/README-03-authentication.md).
+Incident lifecycle and transition rules are documented in
+[backend/README-04-incident-lifecycle.md](backend/README-04-incident-lifecycle.md).
 Authentication, users, and site authorization are documented in
 [backend/README-03-authentication.md](backend/README-03-authentication.md).
 

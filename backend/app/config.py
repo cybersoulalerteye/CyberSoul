@@ -20,6 +20,7 @@ class BaseConfig:
     SESSION_COOKIE_SAMESITE = "Strict"
     SESSION_COOKIE_SECURE = os.environ.get("FLASK_ENV", "development").lower() == "production"
     PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
+    ALLOW_UNCERTAIN_RESOLUTION = os.environ.get("ALLOW_UNCERTAIN_RESOLUTION", "false").lower() == "true"
 
 
 class DevelopmentConfig(BaseConfig):

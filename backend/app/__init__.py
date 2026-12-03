@@ -32,6 +32,10 @@ def create_app(config: Any | None = None) -> Flask:
         raise RuntimeError("SECRET_KEY is required; set it in the environment")
     if app.config["DETECTOR_BACKEND"] not in {"stub", "yolo"}:
         raise RuntimeError("DETECTOR_BACKEND must be either 'stub' or 'yolo'")
+    if not 0 <= app.config["DETECTOR_CONF"] < 1 or app.config["DETECTOR_IMGSZ"] < 32:
+        raise RuntimeError("Detector confidence and image-size settings are invalid")
+    if not app.config["DETECTOR_DEVICE"]:
+        raise RuntimeError("DETECTOR_DEVICE cannot be blank")
     if app.config["MAX_UPLOAD_MB"] <= 0:
         raise RuntimeError("MAX_UPLOAD_MB must be a positive integer")
     if app.config["WORKER_SAMPLE_FPS"] <= 0 or app.config["WORKER_CONCURRENCY"] < 1:

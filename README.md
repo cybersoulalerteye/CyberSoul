@@ -50,6 +50,8 @@ Incident lifecycle and transition rules are documented in
 [backend/README-04-incident-lifecycle.md](backend/README-04-incident-lifecycle.md).
 Evidence upload, private storage, and media access controls are documented in
 [backend/README-05-evidence-storage.md](backend/README-05-evidence-storage.md).
+YOLO model configuration and the offline labelled-video evaluation harness are
+documented in [backend/README-08-detector-evaluation.md](backend/README-08-detector-evaluation.md).
 Recorded-video processing and retry behavior are documented in
 [backend/README-07-detection-worker.md](backend/README-07-detection-worker.md).
 Authentication, users, and site authorization are documented in

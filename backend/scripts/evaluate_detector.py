@@ -1,0 +1,227 @@
+"""Offline evaluation on explicitly labelled recorded-video frames.
+
+Manifest format is documented in README-08-detector-evaluation.md. Reports are
+local research artifacts and are not consumed by the product API.
+"""
+
+import argparse
+import json
+import sys
+import time
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+import cv2
+
+from app.detection.adapters import YoloDetector, normalize_label
+
+
+def _box(value: dict) -> tuple[float, float, float, float]:
+    try:
+        coordinates = tuple(float(value[key]) for key in ("x1", "y1", "x2", "y2"))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Each annotation bbox needs normalized x1, y1, x2, y2 values") from exc
+    x1, y1, x2, y2 = coordinates
+    if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+        raise ValueError("Annotation boxes must be ordered coordinates in the 0–1 range")
+    return coordinates
+
+
+def _iou(left: tuple[float, float, float, float],
+         right: tuple[float, float, float, float]) -> float:
+    x1, y1 = max(left[0], right[0]), max(left[1], right[1])
+    x2, y2 = min(left[2], right[2]), min(left[3], right[3])
+    intersection = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    area_left = (left[2] - left[0]) * (left[3] - left[1])
+    area_right = (right[2] - right[0]) * (right[3] - right[1])
+    union = area_left + area_right - intersection
+    return intersection / union if union else 0.0
+
+
+def _normalise_annotations(annotations: list[dict]) -> list[dict]:
+    result = []
+    for annotation in annotations:
+        label = normalize_label(annotation.get("label", ""))
+        if label is None:
+            raise ValueError(f"Unknown ground-truth class: {annotation.get('label')!r}")
+        result.append({"label": label, "bbox": _box(annotation.get("bbox", {}))})
+    return result
+
+
+def score_frame(ground_truth: list[dict], predictions: list[dict], iou_threshold: float) -> dict:
+    """Greedy IoU matching, independent of class, with label confusion counts."""
+    overlaps = []
+    for gt_index, gt in enumerate(ground_truth):
+        for pred_index, prediction in enumerate(predictions):
+            overlap = _iou(gt["bbox"], _box(prediction["bbox"]))
+            if overlap >= iou_threshold:
+                overlaps.append((overlap, gt_index, pred_index))
+    overlaps.sort(reverse=True)
+    matched_gt: set[int] = set()
+    matched_predictions: set[int] = set()
+    misclassified_gt: set[int] = set()
+    confusion: Counter[tuple[str, str]] = Counter()
+    for _overlap, gt_index, pred_index in overlaps:
+        if gt_index in matched_gt or pred_index in matched_predictions:
+            continue
+        matched_gt.add(gt_index)
+        matched_predictions.add(pred_index)
+        confusion[(ground_truth[gt_index]["label"], predictions[pred_index]["label"])] += 1
+
+    counts: dict[str, Counter] = defaultdict(Counter)
+    for gt_index, gt in enumerate(ground_truth):
+        if gt_index not in matched_gt:
+            counts[gt["label"]]["false_negative"] += 1
+    for pred_index, prediction in enumerate(predictions):
+        if pred_index not in matched_predictions:
+            counts[prediction["label"]]["false_positive"] += 1
+    for (actual, predicted), amount in confusion.items():
+        if actual == predicted:
+            counts[actual]["true_positive"] += amount
+        else:
+            misclassified_gt.add(gt_index)
+            counts[actual]["false_negative"] += amount
+            counts[predicted]["false_positive"] += amount
+    missed_indices = (set(range(len(ground_truth))) - matched_gt) | misclassified_gt
+    missed = [ground_truth[index]["label"] for index in sorted(missed_indices)]
+    return {"counts": counts, "confusion": confusion, "missed_labels": missed}
+
+
+def _load_manifest(path: Path) -> dict:
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    for field in ("dataset_name", "permission", "labeling_method"):
+        if not isinstance(manifest.get(field), str) or not manifest[field].strip():
+            raise ValueError(f"Manifest field {field!r} is required")
+    frames = manifest.get("frames")
+    if not isinstance(frames, list) or not frames:
+        raise ValueError("Manifest must include at least one labelled frame")
+    seen: set[int] = set()
+    for frame in frames:
+        index = frame.get("frame_index")
+        if not isinstance(index, int) or index < 0 or index in seen:
+            raise ValueError("Each frame_index must be a unique non-negative integer")
+        seen.add(index)
+        if not isinstance(frame.get("annotations"), list):
+            raise ValueError("Each frame requires an annotations list; use [] for reviewed empty frames")
+        frame["annotations"] = _normalise_annotations(frame["annotations"])
+    return manifest
+
+
+def evaluate(video_path: Path, manifest: dict, detector: YoloDetector, iou_threshold: float) -> dict:
+    frame_specs = {frame["frame_index"]: frame["annotations"] for frame in manifest["frames"]}
+    labels = {annotation["label"] for annotations in frame_specs.values() for annotation in annotations}
+    labels.update({"person", "vehicle", "other"})
+    counts: dict[str, Counter] = defaultdict(Counter)
+    confusion: Counter[tuple[str, str]] = Counter()
+    missed_frames = []
+    inference_seconds = 0.0
+    decoded_frames = 0
+    inference_calls = 0
+    end_to_end_started = time.perf_counter()
+    capture = cv2.VideoCapture(str(video_path))
+    try:
+        if not capture.isOpened():
+            raise ValueError("Video could not be opened")
+        frame_index = 0
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                for missing_index in sorted(index for index in frame_specs if index >= frame_index):
+                    annotations = frame_specs[missing_index]
+                    for annotation in annotations:
+                        counts[annotation["label"]]["false_negative"] += 1
+                    if annotations:
+                        missed_frames.append({"frame_index": missing_index,
+                                              "missed_labels": [row["label"] for row in annotations],
+                                              "reason": "frame_unreadable"})
+                break
+            decoded_frames += 1
+            if frame_index in frame_specs:
+                started = time.perf_counter()
+                predictions = detector.detect(frame)
+                inference_seconds += time.perf_counter() - started
+                inference_calls += 1
+                gt = frame_specs[frame_index]
+                scored = score_frame(gt, list(predictions), iou_threshold)
+                for label, values in scored["counts"].items():
+                    counts[label].update(values)
+                confusion.update(scored["confusion"])
+                if scored["missed_labels"]:
+                    missed_frames.append({"frame_index": frame_index,
+                                          "missed_labels": scored["missed_labels"]})
+            frame_index += 1
+    finally:
+        capture.release()
+    end_to_end_seconds = time.perf_counter() - end_to_end_started
+
+    per_label = {}
+    for label in sorted(labels | set(counts)):
+        tp = counts[label]["true_positive"]
+        fp = counts[label]["false_positive"]
+        fn = counts[label]["false_negative"]
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        per_label[label] = {"true_positive": tp, "false_positive": fp, "false_negative": fn,
+                            "precision": precision, "recall": recall, "f1": f1}
+
+    return {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "dataset": {"name": manifest["dataset_name"], "permission": manifest["permission"],
+                    "labeling_method": manifest["labeling_method"],
+                    "labelled_frames": len(frame_specs), "decoded_frames": decoded_frames},
+        "method": {"matching": "greedy one-to-one IoU per reviewed frame; class-aware scoring after match",
+                   "iou_threshold": iou_threshold,
+                   "detector_threshold": detector.conf,
+                   "limitations": ["Only frames listed in the manifest are scored.",
+                                   "Unreviewed frames and incomplete labels can change these results.",
+                                   "This offline report is not a product accuracy claim."]},
+        "detector": {"model": detector.model_path.name, "device": detector.device,
+                     "imgsz": detector.imgsz, "label_taxonomy": "person/vehicle/other"},
+        "per_label": per_label,
+        "confusion_counts": {actual: {predicted: amount for (row_actual, predicted), amount in confusion.items()
+                                       if row_actual == actual}
+                             for actual in sorted({actual for actual, _ in confusion})},
+        "missed_frames": missed_frames,
+        "performance": {"inference_calls": inference_calls,
+                        "inference_fps": inference_calls / inference_seconds if inference_seconds else 0.0,
+                        "end_to_end_seconds": end_to_end_seconds},
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", required=True, help="Local Ultralytics .pt/.onnx/OpenVINO model path")
+    parser.add_argument("--labels", required=True, type=Path, help="JSON labelled-frame manifest")
+    parser.add_argument("--video", required=True, type=Path, help="Recorded video matching the manifest")
+    parser.add_argument("--iou", type=float, default=0.5, help="IoU match threshold (default: 0.5)")
+    parser.add_argument("--conf", type=float, default=0.25, help="Detection threshold (default: 0.25)")
+    parser.add_argument("--device", default="cpu", help="Ultralytics device, e.g. cpu or 0")
+    parser.add_argument("--imgsz", type=int, default=640, help="Inference letterbox size")
+    parser.add_argument("--output-dir", type=Path, default=Path("reports"))
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if not 0 < args.iou <= 1:
+        raise SystemExit("--iou must be in (0, 1]")
+    if not args.video.is_file() or not args.labels.is_file():
+        raise SystemExit("The video and labelled manifest must be local files")
+    try:
+        manifest = _load_manifest(args.labels)
+        detector = YoloDetector(args.model, conf=args.conf, device=args.device, imgsz=args.imgsz)
+        report = evaluate(args.video, manifest, detector, args.iou)
+    except (ValueError, OSError, ImportError, json.JSONDecodeError) as exc:
+        raise SystemExit(str(exc)) from exc
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    filename = "eval_" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + ".json"
+    report_path = args.output_dir / filename
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Wrote offline evaluation report: {report_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

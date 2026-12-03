@@ -36,10 +36,17 @@ def create_app(config: Any | None = None) -> Flask:
         raise RuntimeError("MAX_UPLOAD_MB must be a positive integer")
 
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
-    app.config["MAX_CONTENT_LENGTH"] = app.config["MAX_UPLOAD_MB"] * 1024 * 1024
+    # Allow bounded multipart headers/fields in addition to the file-size cap.
+    app.config["MAX_CONTENT_LENGTH"] = app.config["MAX_UPLOAD_MB"] * 1024 * 1024 + 1024 * 1024
     app.logger.setLevel(getattr(logging, app.config["LOG_LEVEL"], logging.INFO))
 
     from . import models  # noqa: F401  # Register ORM tables before Alembic inspects metadata.
+
+    from .storage.local import LocalEvidenceStorage
+
+    app.extensions["evidence_storage"] = app.config.get("EVIDENCE_STORAGE") or LocalEvidenceStorage(
+        app.config["MEDIA_ROOT"]
+    )
 
     db.init_app(app)
     migrate.init_app(app, db)

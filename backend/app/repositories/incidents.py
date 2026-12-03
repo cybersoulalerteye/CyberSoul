@@ -81,7 +81,31 @@ class VideoAssetRepository:
         if not site_ids:
             return None
         return self.session.scalar(select(VideoAsset).where(
-            VideoAsset.id == asset_id, VideoAsset.site_id.in_(site_ids)))
+            VideoAsset.id == asset_id, VideoAsset.site_id.in_(site_ids),
+            VideoAsset.deleted_at.is_(None)))
+
+    def get_any(self, asset_id: UUID) -> VideoAsset | None:
+        return self.session.get(VideoAsset, asset_id)
+
+    def list_for_sites(self, site_ids: set[UUID], *, status: str | None = None,
+                       site_id: UUID | None = None, source_id: UUID | None = None,
+                       query: str | None = None, limit: int = 200) -> list[VideoAsset]:
+        if not site_ids:
+            return []
+        statement = select(VideoAsset).where(
+            VideoAsset.site_id.in_(site_ids), VideoAsset.deleted_at.is_(None)
+        )
+        if status:
+            statement = statement.where(VideoAsset.status == status)
+        if site_id:
+            statement = statement.where(VideoAsset.site_id == site_id)
+        if source_id:
+            statement = statement.where(VideoAsset.source_id == source_id)
+        if query:
+            statement = statement.where(VideoAsset.original_name.ilike(f"%{query.strip()}%"))
+        return list(self.session.scalars(
+            statement.order_by(VideoAsset.created_at.desc()).limit(limit)
+        ))
 
 
 class ProcessingJobRepository:
@@ -93,6 +117,30 @@ class ProcessingJobRepository:
             return []
         return list(self.session.scalars(select(ProcessingJob).where(
             ProcessingJob.id.in_(job_ids), ProcessingJob.video_asset_id.in_(asset_ids))))
+
+    def for_video_asset(self, asset_id: UUID, site_ids: set[UUID]) -> list[ProcessingJob]:
+        if not site_ids:
+            return []
+        return list(self.session.scalars(
+            select(ProcessingJob).join(VideoAsset, ProcessingJob.video_asset_id == VideoAsset.id)
+            .where(ProcessingJob.video_asset_id == asset_id,
+                   VideoAsset.site_id.in_(site_ids), VideoAsset.deleted_at.is_(None))
+            .order_by(ProcessingJob.queued_at.desc())
+        ))
+
+
+class IncidentForAssetRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def for_video_asset(self, asset_id: UUID, site_ids: set[UUID]) -> list[Incident]:
+        if not site_ids:
+            return []
+        return list(self.session.scalars(
+            select(Incident).where(Incident.video_asset_id == asset_id,
+                                   Incident.site_id.in_(site_ids))
+            .order_by(Incident.created_at.desc())
+        ))
 
 
 class EvidenceRepository:

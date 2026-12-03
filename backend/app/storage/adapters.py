@@ -12,6 +12,14 @@ class EvidenceStorage(Protocol):
         """Open evidence after the calling service has authorized access."""
         ...
 
+    def open_thumbnail(self, storage_key: str) -> BinaryIO:
+        """Open the private thumbnail associated with an asset storage key."""
+        ...
+
+    def save_thumbnail(self, stream: BinaryIO, *, media_id: str) -> str:
+        """Save a generated thumbnail in the asset's private directory."""
+        ...
+
     def delete(self, storage_key: str) -> None:
         """Delete an authorized storage object per retention policy."""
         ...

@@ -22,11 +22,17 @@ class UserRepository(BaseRepository[User]):
     def assignments(self, user_id: UUID) -> list[Site]:
         return list(self.session.scalars(
             select(Site).join(UserSite, UserSite.site_id == Site.id)
-            .where(UserSite.user_id == user_id).order_by(Site.name)
+            .join(User, User.id == UserSite.user_id)
+            .where(UserSite.user_id == user_id, Site.org_id == User.org_id)
+            .order_by(Site.name)
         ))
 
     def assigned_site_ids(self, user_id: UUID) -> set[UUID]:
-        return set(self.session.scalars(select(UserSite.site_id).where(UserSite.user_id == user_id)))
+        return set(self.session.scalars(
+            select(UserSite.site_id).join(User, User.id == UserSite.user_id)
+            .join(Site, Site.id == UserSite.site_id)
+            .where(UserSite.user_id == user_id, Site.org_id == User.org_id)
+        ))
 
     def assign_sites(self, user_id: UUID, site_ids: set[UUID]) -> None:
         self.session.execute(UserSite.__table__.delete().where(UserSite.user_id == user_id))

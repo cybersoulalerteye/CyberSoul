@@ -1,0 +1,147 @@
+"""Upload and authorized retrieval endpoints for recorded evidence."""
+
+from pathlib import Path
+from uuid import UUID
+
+from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
+
+from ..errors import ApiError
+from ..extensions import db
+from ..repositories.auth import AuditRepository, SiteRepository, UserRepository
+from ..schemas.evidence import EvidenceListFilters, EvidenceUploadFields
+from ..services.authorization import AuthorizationService
+from ..services.evidence import EvidenceService
+from .auth import require_role
+from .validation import validate_request
+
+evidence_blueprint = Blueprint("evidence", __name__)
+UPLOAD_ROLES = ("admin", "manager", "operator")
+
+
+def _service() -> EvidenceService:
+    return EvidenceService(db.session)
+
+
+def _actor():
+    return g.current_user
+
+
+def _allowed_sites() -> set[UUID]:
+    return AuthorizationService(UserRepository(db.session), SiteRepository(db.session)).allowed_site_ids(_actor())
+
+
+def _ip() -> str | None:
+    return request.remote_addr
+
+
+def _validate(schema, payload):
+    try:
+        return validate_request(schema, payload)
+    except ApiError as error:
+        if error.status_code == 400 and error.code == "validation_error":
+            raise ApiError(error.code, error.message, 422, error.details) from error
+        raise
+
+
+def _private_headers(response: Response) -> Response:
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    return response
+
+
+def _send_asset(asset_id: UUID, *, thumbnail: bool):
+    asset = _service().get_for_media(asset_id, _allowed_sites())
+    download = not thumbnail and request.args.get("download", "false").lower() in {"1", "true", "yes"}
+    storage = current_app.extensions["evidence_storage"]
+    try:
+        stream = storage.open_thumbnail(asset.storage_key) if thumbnail else storage.open(asset.storage_key)
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        current_app.logger.info("Authorized evidence media is unavailable (asset %s).", asset.id)
+        raise ApiError("media_not_found", "Media is not available.", 404) from exc
+
+    try:
+        AuditRepository(db.session).record(
+            action="footage_export" if download else "footage_view",
+            object_type="evidence", object_id=str(asset.id),
+            user_id=_actor().id, org_id=_actor().org_id, ip=_ip(),
+            details={"media_kind": "thumbnail" if thumbnail else "original",
+                     "download": download},
+        )
+        db.session.commit()
+    except Exception:
+        stream.close()
+        db.session.rollback()
+        raise
+
+    extension = "jpg" if thumbnail else Path(asset.storage_key).suffix.lower().lstrip(".")
+    mimetype = "image/jpeg" if thumbnail else {
+        "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm",
+    }.get(extension, "application/octet-stream")
+    response = send_file(
+        stream,
+        mimetype=mimetype,
+        as_attachment=download,
+        download_name="thumbnail.jpg" if thumbnail else f"{asset.id}.{extension}",
+        conditional=False,
+        etag=False,
+        max_age=0,
+    )
+    return _private_headers(response)
+
+
+@evidence_blueprint.post("")
+@require_role(*UPLOAD_ROLES)
+def upload_evidence():
+    if set(request.files.keys()) != {"file"} or len(request.files.getlist("file")) != 1:
+        raise ApiError("invalid_upload", "Upload exactly one file in the 'file' field.", 422)
+    uploaded = request.files.get("file")
+    if uploaded is None or not uploaded.filename:
+        raise ApiError("invalid_upload", "A file is required.", 422)
+    fields = _validate(EvidenceUploadFields, request.form.to_dict())
+    max_bytes = int(current_app.config["MAX_UPLOAD_MB"]) * 1024 * 1024
+    asset, job = _service().upload(
+        _actor(), _allowed_sites(), site_id=fields.site_id, source_id=fields.source_id,
+        stream=uploaded.stream, original_name=uploaded.filename, max_bytes=max_bytes,
+        storage=current_app.extensions["evidence_storage"], ip=_ip(),
+    )
+    return jsonify({
+        "id": str(asset.id), "status": "queued", "job_id": str(job.id),
+    }), 202
+
+
+@evidence_blueprint.get("")
+@require_role("admin", "manager", "operator", "viewer")
+def list_evidence():
+    filters = _validate(EvidenceListFilters, request.args.to_dict())
+    assets = _service().list_assets(
+        _allowed_sites(), site=filters.site, source_id=filters.source_id,
+        status=filters.status, query=filters.q, limit=filters.limit,
+    )
+    return jsonify({"evidence": [EvidenceService.serialize_asset(asset) for asset in assets]})
+
+
+@evidence_blueprint.get("/<uuid:asset_id>")
+@require_role("admin", "manager", "operator", "viewer")
+def evidence_metadata(asset_id: UUID):
+    return jsonify(_service().get_metadata(asset_id, _allowed_sites()))
+
+
+@evidence_blueprint.get("/<uuid:asset_id>/media")
+@require_role("admin", "manager", "operator", "viewer")
+def evidence_media(asset_id: UUID):
+    return _send_asset(asset_id, thumbnail=False)
+
+
+@evidence_blueprint.get("/<uuid:asset_id>/thumbnail")
+@require_role("admin", "manager", "operator", "viewer")
+def evidence_thumbnail(asset_id: UUID):
+    return _send_asset(asset_id, thumbnail=True)
+
+
+@evidence_blueprint.delete("/<uuid:asset_id>")
+@require_role("admin")
+def delete_evidence(asset_id: UUID):
+    asset = _service().delete(_actor(), asset_id, _allowed_sites(), _ip())
+    return jsonify({"id": str(asset.id), "deleted": True, "soft_deleted": True})

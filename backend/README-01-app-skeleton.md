@@ -72,7 +72,7 @@ Copy `.env.example` to `.env` for local development. `.env` is ignored by Git.
 | `SECRET_KEY` | Required | Flask signing key; supply through the environment or secret store |
 | `DATABASE_URL` | `sqlite:///alerteye.db` | SQLAlchemy database URL |
 | `MEDIA_ROOT` | `./media` | Root managed by the storage adapter |
-| `MAX_UPLOAD_MB` | `250` | Upload limit; keep aligned with the UI |
+| `MAX_UPLOAD_MB` | `250` | Per-file upload limit; enforced while accepting the upload |
 | `DETECTOR_BACKEND` | `stub` | `stub` or `yolo` |
 | `DETECTOR_MODEL_PATH` | Empty | Model path used by a configured detector adapter |
 | `LOG_LEVEL` | `INFO` | Python logging level |

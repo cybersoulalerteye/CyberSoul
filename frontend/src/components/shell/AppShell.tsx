@@ -20,6 +20,7 @@ const operations = [
   { label: "Alert Quality", to: "/monitor/quality", icon: Activity },
   { label: "Live Feed", to: "/monitor/feed", icon: Activity },
   { label: "Site Activity", to: "/monitor/heatmap", icon: Activity },
+  { label: "Shift Handover", to: "/monitor/handover", icon: Activity },
   { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
   { label: "Incidents", to: "/incidents", icon: Siren },
   { label: "Evidence", to: "/evidence", icon: FileSearch },

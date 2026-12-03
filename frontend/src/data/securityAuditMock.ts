@@ -1,4 +1,4 @@
-export type SecurityAuditAction = "view" | "export" | "status_change" | "assign" | "resolve" | "delete_request" | "footage_view" | "footage_export" | "retention_change" | "permission_change";
+export type SecurityAuditAction = "view" | "export" | "status_change" | "assign" | "resolve" | "delete_request" | "footage_view" | "footage_export" | "retention_change" | "permission_change" | "handover_note" | "handover_acknowledged";
 export type SecurityAuditRecord = { id: string; timestamp: string; user: string; role: string; action: SecurityAuditAction; object_type: "incident" | "evidence" | "policy" | "permission"; object_id: string; site: string; details: string; deleted?: boolean; object_exists: boolean };
 
 const now = Date.now();
@@ -19,5 +19,24 @@ export const securityAuditRecords: SecurityAuditRecord[] = [
 ];
 
 export const securityAuditActionLabels: Record<SecurityAuditAction, string> = {
-  view: "Viewed", export: "Exported", status_change: "Changed status", assign: "Assigned", resolve: "Resolved", delete_request: "Deletion request", footage_view: "Viewed footage", footage_export: "Exported footage", retention_change: "Changed retention", permission_change: "Changed permission",
+  view: "Viewed", export: "Exported", status_change: "Changed status", assign: "Assigned", resolve: "Resolved", delete_request: "Deletion request", footage_view: "Viewed footage", footage_export: "Exported footage", retention_change: "Changed retention", permission_change: "Changed permission", handover_note: "Saved handover note", handover_acknowledged: "Acknowledged handover",
 };
+
+const handoverAuditStorageKey = "cybersoul.security.audit.handover";
+export function getSecurityAuditRecords(): SecurityAuditRecord[] {
+  if (typeof window === "undefined") return securityAuditRecords;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(handoverAuditStorageKey) || "[]") as SecurityAuditRecord[];
+    return [...saved, ...securityAuditRecords].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  } catch { return securityAuditRecords; }
+}
+
+export function appendSecurityAuditRecord(record: Omit<SecurityAuditRecord, "id">) {
+  if (typeof window === "undefined") return;
+  const entry: SecurityAuditRecord = { ...record, id: `handover-audit-${Date.now()}` };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(handoverAuditStorageKey) || "[]") as SecurityAuditRecord[];
+    window.localStorage.setItem(handoverAuditStorageKey, JSON.stringify([entry, ...saved]));
+    window.dispatchEvent(new CustomEvent("security-audit-updated"));
+  } catch { /* Storage may be disabled; the action remains visible in the handover session. */ }
+}

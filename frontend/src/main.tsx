@@ -14,6 +14,7 @@ import "./styles/rules.css";
 import "./styles/reports.css";
 import "./styles/settings.css";
 import "./styles/security.css";
+import "./styles/monitor.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

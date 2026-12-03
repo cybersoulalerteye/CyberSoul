@@ -56,8 +56,31 @@ class AuditRepository:
         user_id: UUID | None, org_id: UUID | None, ip: str | None,
         details: dict | None = None,
     ) -> None:
+        # Keep the public audit taxonomy stable while retaining the legacy
+        # event name for detail during the prototype migration.
+        normalized = {
+            "login_success": "login", "login_failure": "login_failed",
+            "incident.status_changed": "resolve" if (details or {}).get("to") == "resolved" else "status_change",
+            "incident.assigned": "assign",
+            "incident.escalated": "status_change", "incident.created": "view",
+            "incident.labeled": "view", "incident.noted": "view",
+            "incident.related_linked": "view", "incident.exported": "export",
+            "evidence.uploaded": "view", "evidence.deleted": "delete_request",
+            "processing_job.queued": "view", "processing_job.retry_requested": "view",
+            "rule.created": "permission_change", "rule.updated": "permission_change",
+            "password_changed": "permission_change", "user_created": "permission_change",
+            "role_changed": "permission_change", "site_assignments_changed": "permission_change",
+            "user_active_changed": "permission_change",
+        }.get(action, action)
+        allowed = {"view", "export", "status_change", "assign", "resolve", "delete_request",
+                   "footage_view", "footage_export", "retention_change", "permission_change",
+                   "login", "logout", "login_failed", "handover_ack"}
+        if normalized not in allowed:
+            normalized = "view"
+        if action != normalized:
+            details = {**(details or {}), "legacy_action": action}
         self.session.add(AuditLog(
-            org_id=org_id, user_id=user_id, action=action,
+            org_id=org_id, user_id=user_id, action=normalized,
             object_type=object_type, object_id=object_id,
             details_json=details or {}, ip=ip,
         ))

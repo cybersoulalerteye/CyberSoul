@@ -7,7 +7,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, request, send_fi
 
 from ..errors import ApiError
 from ..extensions import db
-from ..repositories.auth import AuditRepository, SiteRepository, UserRepository
+from ..repositories.auth import SiteRepository, UserRepository
 from ..schemas.evidence import EvidenceListFilters, EvidenceUploadFields
 from ..services.authorization import AuthorizationService
 from ..services.evidence import EvidenceService
@@ -62,14 +62,8 @@ def _send_asset(asset_id: UUID, *, thumbnail: bool):
         raise ApiError("media_not_found", "Media is not available.", 404) from exc
 
     try:
-        AuditRepository(db.session).record(
-            action="footage_export" if download else "footage_view",
-            object_type="evidence", object_id=str(asset.id),
-            user_id=_actor().id, org_id=_actor().org_id, ip=_ip(),
-            details={"media_kind": "thumbnail" if thumbnail else "original",
-                     "download": download},
-        )
-        db.session.commit()
+        _service().record_access(_actor(), asset, download=download,
+                                 thumbnail=thumbnail, ip=_ip())
     except Exception:
         stream.close()
         db.session.rollback()

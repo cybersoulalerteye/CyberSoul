@@ -46,6 +46,14 @@ class AuthService:
             raise ApiError("invalid_credentials", "Email or password is incorrect.", 401)
         return user
 
+    def record_event(self, *, action: str, object_type: str, object_id: str,
+                     user_id: UUID | None, org_id: UUID | None, ip: str | None,
+                     details: dict | None = None) -> None:
+        """Record an authentication event from a route through the service layer."""
+        self.audit.record(action=action, object_type=object_type, object_id=object_id,
+                          user_id=user_id, org_id=org_id, ip=ip, details=details)
+        self._commit()
+
     def change_password(self, user: User, current: str, new: str, ip: str | None) -> None:
         if not self.check_password(current, user.password_hash):
             raise ApiError("invalid_credentials", "Current password is incorrect.", 400)

@@ -55,9 +55,19 @@ class IncidentService:
 
     def list_incidents(self, site_ids: set[UUID], **filters) -> list[Incident]:
         requested_site = filters.pop("site", None)
+        created_from = filters.pop("from_", None)
+        created_to = filters.pop("to", None)
         if requested_site is not None and requested_site not in site_ids:
             raise ApiError("forbidden", "You do not have permission to access this site.", 403)
-        return self.incidents.search(site_ids, site_id=requested_site, **filters)
+        return self.incidents.search(site_ids, site_id=requested_site,
+                                     created_from=created_from, created_to=created_to, **filters)
+
+    def record_export(self, actor: User, *, object_type: str, object_id: str,
+                      ip: str | None, count: int) -> None:
+        self.audit.record(action="incident.exported", object_type=object_type,
+                          object_id=object_id, user_id=actor.id, org_id=actor.org_id,
+                          ip=ip, details={"format": "csv", "count": count})
+        self._commit()
 
     def get_incident(self, incident_id: str, site_ids: set[UUID]) -> Incident:
         incident = self.incidents.get_for_sites(incident_id, site_ids)

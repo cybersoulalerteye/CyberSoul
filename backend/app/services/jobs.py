@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..errors import ApiError
-from ..models import ProcessingJob, Site, User, VideoAsset
+from ..models import ProcessingJob, User, VideoAsset
 from ..repositories.auth import AuditRepository
 
 

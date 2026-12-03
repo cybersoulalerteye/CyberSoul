@@ -1,6 +1,7 @@
 """Alembic environment shared by Flask-Migrate and the Alembic CLI."""
 
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from dotenv import load_dotenv
@@ -10,7 +11,12 @@ load_dotenv()
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    logging_config = Path(config.config_file_name)
+    if not logging_config.is_file():
+        logging_config = Path(__file__).resolve().parents[1] / "alembic.ini"
+    if not logging_config.is_file():
+        raise FileNotFoundError(f"Alembic logging configuration is missing: {logging_config}")
+    fileConfig(str(logging_config))
 
 from app import create_app  # noqa: E402
 from app.extensions import db  # noqa: E402

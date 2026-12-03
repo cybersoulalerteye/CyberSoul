@@ -21,7 +21,13 @@ def upgrade() -> None:
         sa.Column("related_ids_json", sa.JSON(), nullable=False, server_default="[]"),
     )
     op.create_index("ix_incidents_dedupe_key", "incidents", ["dedupe_key"], unique=True)
-    op.alter_column("incidents", "related_ids_json", server_default=None)
+    with op.batch_alter_table("incidents") as batch_op:
+        batch_op.alter_column(
+            "related_ids_json",
+            existing_type=sa.JSON(),
+            existing_nullable=False,
+            server_default=None,
+        )
 
 
 def downgrade() -> None:

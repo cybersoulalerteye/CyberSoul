@@ -3,6 +3,7 @@
 from .entities import (
     AuditLog,
     Detection,
+    EvidenceDeletionRequest,
     Evidence,
     Incident,
     IncidentAction,
@@ -15,11 +16,13 @@ from .entities import (
     VideoAsset,
     VideoSource,
     WorkerHeartbeat,
+    WorkerTask,
 )
 
 __all__ = [
     "AuditLog",
     "Detection",
+    "EvidenceDeletionRequest",
     "Evidence",
     "Incident",
     "IncidentAction",
@@ -32,4 +35,5 @@ __all__ = [
     "VideoAsset",
     "VideoSource",
     "WorkerHeartbeat",
+    "WorkerTask",
 ]

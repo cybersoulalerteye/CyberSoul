@@ -17,7 +17,9 @@ detection success. Live RTSP/ONVIF ingestion is not implemented.
 | `GET /api/evidence/:id` | Signed in with site access | Sanitized metadata, jobs, linked incidents |
 | `GET /api/evidence/:id/media` | Signed in with site access | Streams recorded media after authorization |
 | `GET /api/evidence/:id/thumbnail` | Signed in with site access | Streams a private generated thumbnail when one exists |
-| `DELETE /api/evidence/:id` | Admin with site access | Soft-deletes and audits the asset; stored bytes are retained |
+| `DELETE /api/evidence/:id` | Admin, Manager, Operator with site access | Requires a reason and creates a pending deletion request; media remains until a different admin approves |
+| `GET /api/evidence/deletion-requests` | Signed in with site access | Lists site-scoped deletion requests |
+| `POST /api/evidence/deletion-requests/:id/approve` | Admin with site access | Requires an approval reason and irreversibly deletes media |
 
 Media and thumbnail responses use `Cache-Control: private, no-store` and
 `X-Content-Type-Options: nosniff`. The API does not return storage keys,
@@ -42,7 +44,8 @@ and thumbnail requests record `footage_view`.
   It is metadata only and is never used to build a storage path.
 - `filename` is an application-generated UUID and extension. The private key
   has the form `{org_id}/{asset_id}/original.{ext}` under `MEDIA_ROOT`; with the
-  default `MEDIA_ROOT=./media`, this is `./media/{org_id}/{asset_id}/...`.
+  default `MEDIA_ROOT=./instance/media`, this is
+  `./instance/media/{org_id}/{asset_id}/...`.
 - Local writes use a temporary file and atomic rename. Directories and files
   receive restrictive permissions where supported by the host filesystem.
   Object storage is planned, not implemented.
@@ -55,9 +58,10 @@ If that transaction fails, the newly written media is removed. The upload
 response reports `status: "queued"`; worker execution is a separate step.
 
 `storage_key` is stored in the database and omitted from every API response.
-Soft-deleted records are hidden from listing and media routes. The file remains
-in private storage for a later retention/deletion process; workers must skip
-assets with `deleted_at` set.
+Soft-deleted records are hidden from listing and media routes. The separate
+retention worker permanently removes expired media; reviewed deletion also
+requires a different administrator from the requester. Metadata and audit
+history remain after irreversible media deletion.
 
 ## Authorization and audit
 

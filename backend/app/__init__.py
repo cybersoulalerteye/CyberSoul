@@ -7,7 +7,7 @@ from uuid import UUID
 
 from flask import Flask, g, session
 
-from .config import config_for_environment
+from .config import config_for_environment, validate_config
 from .errors import register_error_handlers
 from .extensions import db, migrate
 
@@ -23,30 +23,20 @@ def create_app(config: Any | None = None) -> Flask:
         else:
             app.config.from_object(config)
 
+    validate_config(app.config)
     app.config["SESSION_COOKIE_SECURE"] = bool(
-        app.config.get("SESSION_COOKIE_SECURE")
-        or app.config.get("FLASK_ENV") == "production"
+        app.config.get("SESSION_COOKIE_SECURE") or app.config.get("FLASK_ENV") == "pilot"
     )
-
-    if not app.config.get("SECRET_KEY"):
-        raise RuntimeError("SECRET_KEY is required; set it in the environment")
-    if app.config["DETECTOR_BACKEND"] not in {"stub", "yolo"}:
-        raise RuntimeError("DETECTOR_BACKEND must be either 'stub' or 'yolo'")
-    if not 0 <= app.config["DETECTOR_CONF"] < 1 or app.config["DETECTOR_IMGSZ"] < 32:
-        raise RuntimeError("Detector confidence and image-size settings are invalid")
-    if not app.config["DETECTOR_DEVICE"]:
-        raise RuntimeError("DETECTOR_DEVICE cannot be blank")
-    if app.config["MAX_UPLOAD_MB"] <= 0:
-        raise RuntimeError("MAX_UPLOAD_MB must be a positive integer")
-    if app.config["WORKER_SAMPLE_FPS"] <= 0 or app.config["WORKER_CONCURRENCY"] < 1:
-        raise RuntimeError("Worker sample rate and concurrency must be positive")
-    if app.config["WORKER_MAX_ATTEMPTS"] < 1 or app.config["WORKER_POLL_SECONDS"] <= 0:
-        raise RuntimeError("Worker retry and polling settings must be positive")
 
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     # Allow bounded multipart headers/fields in addition to the file-size cap.
     app.config["MAX_CONTENT_LENGTH"] = app.config["MAX_UPLOAD_MB"] * 1024 * 1024 + 1024 * 1024
     app.logger.setLevel(getattr(logging, app.config["LOG_LEVEL"], logging.INFO))
+    from .logging_config import configure_logging
+
+    configure_logging(app.config["LOG_LEVEL"])
+    app.logger.handlers.clear()
+    app.logger.propagate = True
 
     from . import models  # noqa: F401  # Register ORM tables before Alembic inspects metadata.
 
@@ -76,12 +66,16 @@ def create_app(config: Any | None = None) -> Flask:
             session.clear()
             g.current_user = None
 
-    from .routes import api_blueprint
+    from .routes import create_api_blueprint
 
     from .routes.auth import auth_blueprint, users_blueprint
 
+    api_blueprint = create_api_blueprint()
     api_blueprint.register_blueprint(auth_blueprint, url_prefix="/auth")
     api_blueprint.register_blueprint(users_blueprint, url_prefix="/users")
+    from .routes.security import security_blueprint
+
+    api_blueprint.register_blueprint(security_blueprint)
 
     app.register_blueprint(api_blueprint, url_prefix="/api")
     return app

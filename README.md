@@ -54,6 +54,9 @@ YOLO model configuration and the offline labelled-video evaluation harness are
 documented in [backend/README-08-detector-evaluation.md](backend/README-08-detector-evaluation.md).
 Recorded-video processing and retry behavior are documented in
 [backend/README-07-detection-worker.md](backend/README-07-detection-worker.md).
+Configuration, security posture, deployment, backup/restore, and testing are
+documented in
+[backend/README-10-config-security-deployment-testing.md](backend/README-10-config-security-deployment-testing.md).
 Authentication, users, and site authorization are documented in
 [backend/README-03-authentication.md](backend/README-03-authentication.md).
 

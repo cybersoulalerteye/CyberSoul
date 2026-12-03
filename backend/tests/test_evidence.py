@@ -1,13 +1,25 @@
 """Evidence upload and site-authorized media acceptance coverage."""
 
 from io import BytesIO
-from uuid import uuid4
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
 
 import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import AuditLog, Organisation, ProcessingJob, Site, User, UserSite, VideoAsset
+from app.models import (
+    AuditLog,
+    EvidenceDeletionRequest,
+    Organisation,
+    ProcessingJob,
+    Site,
+    User,
+    UserSite,
+    VideoAsset,
+    WorkerTask,
+)
+from app.services.retention import RetentionService
 
 MP4_HEADER = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"
 
@@ -15,7 +27,7 @@ MP4_HEADER = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"
 @pytest.fixture
 def evidence_app(tmp_path):
     app = create_app({
-        "FLASK_ENV": "testing",
+        "FLASK_ENV": "test",
         "TESTING": True,
         "SECRET_KEY": "test-only-secret",
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
@@ -80,7 +92,11 @@ def test_upload_creates_queued_asset_and_job_atomically(evidence_app):
         assert asset.storage_key not in response.get_data(as_text=True)
         assert job.video_asset_id == asset.id
         assert job.status == "queued"
-        assert db.session.query(AuditLog).filter_by(action="evidence.uploaded").count() == 1
+        audits = db.session.query(AuditLog).all()
+        assert sum(
+            item.details_json.get("legacy_action") == "evidence.uploaded"
+            for item in audits
+        ) == 1
         assert db.session.query(AuditLog).filter_by(action="footage_view").count() == 1
         assert db.session.query(AuditLog).filter_by(action="footage_export").count() == 1
         stored = evidence_app.extensions["evidence_storage"].open(asset.storage_key)
@@ -142,3 +158,135 @@ def test_media_from_another_site_returns_forbidden(evidence_app):
 
     assert response.status_code == 403
     assert response.get_json()["error"]["code"] == "forbidden"
+
+
+def test_evidence_deletion_requires_a_different_admin_approver(evidence_app):
+    user_id, _org_id, site_id, _other_site = create_operator(evidence_app)
+    with evidence_app.app_context():
+        organisation_id = db.session.query(Site).filter_by(id=site_id).one().org_id
+        admin = User(
+            org_id=organisation_id,
+            email=f"admin-{uuid4()}@example.test",
+            password_hash="test-hash",
+            role="admin",
+            is_active=True,
+        )
+        db.session.add(admin)
+        db.session.commit()
+        admin_id = str(admin.id)
+
+    client = evidence_app.test_client()
+    sign_in(client, user_id)
+    upload = client.post("/api/evidence", data={
+        "site_id": str(site_id),
+        "file": (BytesIO(MP4_HEADER), "review-before-delete.mp4"),
+    }, content_type="multipart/form-data")
+    asset_id = upload.get_json()["id"]
+    request_response = client.delete(
+        f"/api/evidence/{asset_id}", json={"reason": "Retention request from the site."},
+    )
+    assert request_response.status_code == 202
+    deletion_id = request_response.get_json()["deletion_request"]["id"]
+
+    sign_in(client, admin_id)
+    approval = client.post(
+        f"/api/evidence/deletion-requests/{deletion_id}/approve",
+        json={"approval_reason": "Reviewed and approved."},
+    )
+    assert approval.status_code == 200
+    assert approval.get_json()["deletion_request"]["status"] == "completed"
+    assert "permanently removed" in approval.get_json()["irreversible_note"]
+    assert client.get(f"/api/evidence/{asset_id}/media").status_code == 404
+
+    with evidence_app.app_context():
+        asset = db.session.get(VideoAsset, UUID(asset_id))
+        assert asset.deleted_at is not None
+        assert asset.storage_key is None
+        assert db.session.query(AuditLog).filter_by(action="delete_request").count() == 3
+
+    second_upload = client.post("/api/evidence", data={
+        "site_id": str(site_id),
+        "file": (BytesIO(MP4_HEADER), "self-review.mp4"),
+    }, content_type="multipart/form-data")
+    second_asset_id = second_upload.get_json()["id"]
+    own_request = client.delete(
+        f"/api/evidence/{second_asset_id}", json={"reason": "Admin requested deletion."},
+    ).get_json()["deletion_request"]
+    self_approval = client.post(
+        f"/api/evidence/deletion-requests/{own_request['id']}/approve",
+        json={"approval_reason": "Cannot approve my own request."},
+    )
+    assert self_approval.status_code == 409
+    assert self_approval.get_json()["error"]["code"] == "separation_of_duties_required"
+
+
+def test_retention_purge_is_recorded_and_removes_expired_media(evidence_app):
+    _user_id, org_id, site_id, _other_site = create_operator(evidence_app)
+    asset_id = uuid4()
+    with evidence_app.app_context():
+        storage = evidence_app.extensions["evidence_storage"]
+        key = storage.save(
+            BytesIO(MP4_HEADER),
+            media_id=f"{org_id}/{asset_id}",
+            suffix="mp4",
+        )
+        asset = VideoAsset(
+            id=asset_id,
+            site_id=site_id,
+            filename=f"{asset_id}.mp4",
+            storage_key=key,
+            original_name="expired.mp4",
+            size_bytes=len(MP4_HEADER),
+            status="ready",
+            created_at=datetime.now(timezone.utc) - timedelta(days=31),
+        )
+        db.session.add(asset)
+        db.session.commit()
+
+        task = RetentionService(db.session, storage).purge_expired(retention_days=30)
+
+        assert task.status == "completed"
+        assert task.details_json["purged"] == 1
+        assert task.task_type == "retention_purge"
+        assert db.session.get(VideoAsset, asset_id).storage_key is None
+        assert db.session.query(WorkerTask).filter_by(task_type="retention_purge").count() == 1
+        assert db.session.query(AuditLog).filter_by(action="retention_change").count() == 1
+
+
+def test_retention_purge_skips_unresolved_deletion_requests(evidence_app):
+    user_id, org_id, site_id, _other_site = create_operator(evidence_app)
+    asset_id = uuid4()
+    with evidence_app.app_context():
+        storage = evidence_app.extensions["evidence_storage"]
+        key = storage.save(
+            BytesIO(MP4_HEADER),
+            media_id=f"{org_id}/{asset_id}",
+            suffix="mp4",
+        )
+        asset = VideoAsset(
+            id=asset_id,
+            site_id=site_id,
+            filename=f"{asset_id}.mp4",
+            storage_key=key,
+            original_name="pending-delete.mp4",
+            size_bytes=len(MP4_HEADER),
+            status="ready",
+            created_at=datetime.now(timezone.utc) - timedelta(days=31),
+        )
+        db.session.add(asset)
+        db.session.flush()
+        db.session.add(EvidenceDeletionRequest(
+            video_asset_id=asset_id,
+            requested_by_user_id=UUID(user_id),
+            reason="Awaiting review.",
+            status="pending",
+        ))
+        db.session.commit()
+
+        task = RetentionService(db.session, storage).purge_expired(retention_days=30)
+
+        assert task.details_json["purged"] == 0
+        assert task.details_json["skipped"] == 1
+        assert db.session.get(VideoAsset, asset_id).storage_key == key
+        with storage.open(key) as stored:
+            assert stored.read() == MP4_HEADER

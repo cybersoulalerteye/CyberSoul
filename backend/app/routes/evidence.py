@@ -8,7 +8,12 @@ from flask import Blueprint, Response, current_app, g, jsonify, request, send_fi
 from ..errors import ApiError
 from ..extensions import db
 from ..repositories.auth import SiteRepository, UserRepository
-from ..schemas.evidence import EvidenceListFilters, EvidenceUploadFields
+from ..schemas.evidence import (
+    DeletionApprovalRequest,
+    DeletionReasonRequest,
+    EvidenceListFilters,
+    EvidenceUploadFields,
+)
 from ..services.authorization import AuthorizationService
 from ..services.evidence import EvidenceService
 from .auth import require_role
@@ -135,7 +140,39 @@ def evidence_thumbnail(asset_id: UUID):
 
 
 @evidence_blueprint.delete("/<uuid:asset_id>")
-@require_role("admin")
+@require_role(*UPLOAD_ROLES)
 def delete_evidence(asset_id: UUID):
-    asset = _service().delete(_actor(), asset_id, _allowed_sites(), _ip())
-    return jsonify({"id": str(asset.id), "deleted": True, "soft_deleted": True})
+    payload = validate_request(DeletionReasonRequest, request.get_json(silent=True))
+    deletion_request = _service().request_deletion(
+        _actor(), asset_id, _allowed_sites(), payload.reason.strip(), _ip(),
+    )
+    return jsonify({
+        "deletion_request": EvidenceService.serialize_deletion_request(deletion_request),
+        "irreversible_note": "Media is removed only after a different administrator approves the request.",
+    }), 202
+
+
+@evidence_blueprint.get("/deletion-requests")
+@require_role("admin", "manager", "operator")
+def list_deletion_requests():
+    requests = _service().list_deletion_requests(_allowed_sites())
+    return jsonify({
+        "deletion_requests": [
+            EvidenceService.serialize_deletion_request(item) for item in requests
+        ],
+    })
+
+
+@evidence_blueprint.post("/deletion-requests/<uuid:request_id>/approve")
+@require_role("admin")
+def approve_deletion(request_id: UUID):
+    payload = validate_request(DeletionApprovalRequest, request.get_json(silent=True))
+    deletion_request = _service().approve_deletion(
+        _actor(), request_id, _allowed_sites(),
+        approval_reason=payload.approval_reason.strip(),
+        storage=current_app.extensions["evidence_storage"], ip=_ip(),
+    )
+    return jsonify({
+        "deletion_request": EvidenceService.serialize_deletion_request(deletion_request),
+        "irreversible_note": "The original media was permanently removed; metadata and audit history remain.",
+    })

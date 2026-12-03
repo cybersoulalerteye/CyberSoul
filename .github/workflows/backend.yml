@@ -1,0 +1,36 @@
+name: Backend
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      FLASK_ENV: development
+      SECRET_KEY: ci-non-production-test-key
+      DATABASE_URL: sqlite:///alerteye-ci.db
+      MEDIA_ROOT: ./instance/media
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check app tests migrations scripts
+      - run: mypy
+      - run: pytest
+      - run: flask --app wsgi db upgrade
+      - run: flask --app wsgi db check

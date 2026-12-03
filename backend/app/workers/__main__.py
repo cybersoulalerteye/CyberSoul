@@ -1,16 +1,16 @@
 """Start the configurable polling worker pool."""
 
-import logging
 import signal
 from threading import Event
 
+from ..logging_config import configure_logging
 from .. import create_app
 from .video import run_workers
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     app = create_app()
+    configure_logging(app.config["LOG_LEVEL"])
     stop = Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

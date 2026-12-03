@@ -33,6 +33,8 @@ def create_app(config: Any | None = None) -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = app.config["MAX_UPLOAD_MB"] * 1024 * 1024
     app.logger.setLevel(getattr(logging, app.config["LOG_LEVEL"], logging.INFO))
 
+    from . import models  # noqa: F401  # Register ORM tables before Alembic inspects metadata.
+
     db.init_app(app)
     migrate.init_app(app, db)
     register_error_handlers(app)

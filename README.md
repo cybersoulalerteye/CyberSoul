@@ -42,6 +42,8 @@ flask --app wsgi run --debug
 
 Backend settings and environment variables are documented in
 [backend/README-01-app-skeleton.md](backend/README-01-app-skeleton.md).
+The database schema and migrations are documented in
+[backend/README-02-database-schema.md](backend/README-02-database-schema.md).
 
 ## Security service
 

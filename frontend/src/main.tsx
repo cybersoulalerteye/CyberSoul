@@ -13,17 +13,17 @@ import "./styles/sources.css";
 import "./styles/rules.css";
 import "./styles/reports.css";
 import "./styles/settings.css";
-import "./styles/security.css";
-import "./styles/monitor.css";
-import "./styles/monitor-sources.css";
-import "./styles/monitor-jobs.css";
-import "./styles/monitor-quality.css";
-import "./styles/monitor-feed.css";
-import "./styles/monitor-heatmap.css";
-import "./styles/monitor-handover.css";
-import "./styles/monitor-system.css";
-import "./styles/monitor-notifications.css";
-import "./styles/monitoring-trust.css";
+import "@security/styles/security.css";
+import "@monitoring/styles/monitor.css";
+import "@monitoring/styles/monitor-sources.css";
+import "@monitoring/styles/monitor-jobs.css";
+import "@monitoring/styles/monitor-quality.css";
+import "@monitoring/styles/monitor-feed.css";
+import "@monitoring/styles/monitor-heatmap.css";
+import "@monitoring/styles/monitor-handover.css";
+import "@monitoring/styles/monitor-system.css";
+import "@monitoring/styles/monitor-notifications.css";
+import "@monitoring/styles/monitoring-trust.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

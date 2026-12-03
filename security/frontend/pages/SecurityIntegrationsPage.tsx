@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Info } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, Field, Input, NotClaimedNote, PostureBanner, SecurityStatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tabs } from "../components/ui";
-import { initialSources } from "../data/sourcesMock";
-import type { SecurityStatus } from "../data/securityMock";
+import { Button, DataProvenanceBadge, Field, Input, NotClaimedNote, PostureBanner, SecurityStatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tabs } from "@frontend/components/ui";
+import { initialSources } from "@frontend/data/sourcesMock";
+import type { SecurityStatus } from "@security/data/securityMock";
 
 const tested = initialSources.filter((source) => source.test_record?.passed);
 const compliance = [

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Info } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, Field, Input, SecurityStatusBadge } from "../components/ui";
-import type { SecurityStatus } from "../data/securityMock";
+import { Button, DataProvenanceBadge, Field, Input, SecurityStatusBadge } from "@frontend/components/ui";
+import type { SecurityStatus } from "@security/data/securityMock";
 
 type AuthControl = { label: string; value: string; status: SecurityStatus; definition: string };
 const initialControls: AuthControl[] = [

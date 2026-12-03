@@ -1,11 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, Textarea } from "../components/ui";
-import { getMockIncidentStore } from "../data/incidentsMock";
-import { initialMockEvidence } from "../data/evidenceMock";
-import { initialSites, initialSources } from "../data/sourcesMock";
-import { appendSecurityAuditRecord } from "../data/securityAuditMock";
-import { RAGStatusBanner } from "../components/monitoring/MonitoringTrust";
+import { Button, DataProvenanceBadge, Textarea } from "@frontend/components/ui";
+import { getMockIncidentStore } from "@frontend/data/incidentsMock";
+import { initialMockEvidence } from "@frontend/data/evidenceMock";
+import { initialSites, initialSources } from "@frontend/data/sourcesMock";
+import { appendSecurityAuditRecord } from "@security/data/securityAuditMock";
+import { RAGStatusBanner } from "@monitoring/components/MonitoringTrust";
 
 type HandoverNote = { id: string; author: string; timestamp: string; text: string };
 const storageKey = "cybersoul.monitor.handover.notes";

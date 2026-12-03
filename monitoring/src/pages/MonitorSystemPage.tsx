@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { DataProvenanceBadge, EmptyState } from "../components/ui";
-import { initialMockEvidence } from "../data/evidenceMock";
+import { DataProvenanceBadge, EmptyState } from "@frontend/components/ui";
+import { initialMockEvidence } from "@frontend/data/evidenceMock";
 
 type ComponentHealth = { key: string; name: string; status: "unknown" | "healthy" | "degraded" | "down"; values: { label: string; value: string }[]; definition: string };
 const recentCutoff = Date.now() - 24 * 60 * 60_000;

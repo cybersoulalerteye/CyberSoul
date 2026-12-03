@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { RefreshCw, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, DataProvenanceBadge, SecurityStatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui";
-import { securityDomains, securityLastReviewed, type SecurityDomain } from "../data/securityMock";
+import { Button, DataProvenanceBadge, SecurityStatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@frontend/components/ui";
+import { securityDomains, securityLastReviewed, type SecurityDomain } from "@security/data/securityMock";
 
 const sections = ["Overview", "Access & Roles", "Authentication", "Encryption", "Footage & Retention", "Audit", "Tenancy", "Integrations", "Compliance", "Incidents"];
 const fmt = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });

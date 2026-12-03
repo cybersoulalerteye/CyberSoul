@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Download, ExternalLink, X } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, DataProvenanceBadge, Modal, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui";
-import { getSecurityAuditRecords, securityAuditActionLabels, type SecurityAuditRecord } from "../data/securityAuditMock";
+import { Button, DataProvenanceBadge, Modal, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@frontend/components/ui";
+import { getSecurityAuditRecords, securityAuditActionLabels, type SecurityAuditRecord } from "@security/data/securityAuditMock";
 
 const actions = Object.keys(securityAuditActionLabels) as (keyof typeof securityAuditActionLabels)[];
 const localTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });

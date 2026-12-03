@@ -9,7 +9,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 from ..errors import ApiError
 from ..extensions import db
 from ..models import Site
-from ..repositories.auth import AuditRepository, SiteRepository, UserRepository
+from ..repositories.auth import SiteRepository, UserRepository
 from ..schemas.incidents import (
     AssignRequest,
     CreateIncidentRequest,
@@ -70,6 +70,7 @@ def _filtered_incidents(*, export: bool = False):
     return filters, _service().list_incidents(
         _allowed_sites(), status=filters.status, label=filters.label,
         priority=filters.priority, site=filters.site, q=filters.q,
+        from_=filters.from_, to=filters.to,
         limit=None if export else filters.limit,
     )
 
@@ -181,12 +182,8 @@ def export_incident(incident_id: str):
         incident.priority_reason, incident.status, incident.review_label,
         incident.owner_user_id, incident.created_at.isoformat(), incident.updated_at.isoformat(),
     )])
-    AuditRepository(db.session).record(
-        action="incident.exported", object_type="incident", object_id=incident.id,
-        user_id=_actor().id, org_id=_actor().org_id, ip=_ip(),
-        details={"format": "csv"},
-    )
-    db.session.commit()
+    service.record_export(_actor(), object_type="incident", object_id=incident.id,
+                          ip=_ip(), count=1)
     return Response(output.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="incident-{incident.id}.csv"'})
 
@@ -207,11 +204,7 @@ def export_incidents():
             incident.created_at.isoformat(), incident.updated_at.isoformat(),
         )])
     actor = _actor()
-    AuditRepository(db.session).record(
-        action="incident.exported", object_type="incident_export", object_id="filtered",
-        user_id=actor.id, org_id=actor.org_id, ip=_ip(),
-        details={"format": "csv", "count": len(incidents)},
-    )
-    db.session.commit()
+    _service().record_export(actor, object_type="incident_export", object_id="filtered",
+                             ip=_ip(), count=len(incidents))
     return Response(output.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="incidents.csv"'})

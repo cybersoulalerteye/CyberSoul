@@ -11,7 +11,7 @@ from sqlalchemy import select
 from ..errors import ApiError
 from ..extensions import db
 from ..models import User
-from ..repositories.auth import AuditRepository, SiteRepository, UserRepository
+from ..repositories.auth import SiteRepository, UserRepository
 from ..repositories.incidents import IncidentRepository
 from ..schemas.auth import ChangePasswordRequest, CreateUserRequest, LoginRequest, PatchUserRequest
 from ..services.auth import AuthService
@@ -106,10 +106,9 @@ def login():
     ip = _client_ip()
     if _is_limited(ip):
         # Record throttled attempts without identifying the submitted email.
-        AuditRepository(db.session).record(action="login_failure", object_type="auth",
+        AuthService(db.session).record_event(action="login_failure", object_type="auth",
             object_id="unknown", user_id=None, org_id=None, ip=ip,
             details={"reason": "rate_limited"})
-        db.session.commit()
         raise ApiError("login_throttled", "Too many sign-in attempts. Try again later.", 429)
     try:
         user = AuthService(db.session).authenticate(str(payload.email).lower(), payload.password, ip)
@@ -128,9 +127,8 @@ def login():
 def logout():
     user = g.get("current_user")
     if user:
-        AuditRepository(db.session).record(action="logout", object_type="auth", object_id=str(user.id),
+        AuthService(db.session).record_event(action="logout", object_type="auth", object_id=str(user.id),
             user_id=user.id, org_id=user.org_id, ip=_client_ip())
-        db.session.commit()
     session.clear()
     return jsonify({"authenticated": False})
 

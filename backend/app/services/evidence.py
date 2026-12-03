@@ -34,6 +34,15 @@ class EvidenceService:
         self.incidents = IncidentForAssetRepository(session)
         self.audit = AuditRepository(session)
 
+    def record_access(self, actor: User, asset: VideoAsset, *, download: bool,
+                      thumbnail: bool, ip: str | None) -> None:
+        self.audit.record(action="footage_export" if download else "footage_view",
+                          object_type="video_asset", object_id=str(asset.id),
+                          user_id=actor.id, org_id=actor.org_id, ip=ip,
+                          details={"media_kind": "thumbnail" if thumbnail else "original",
+                                   "download": download})
+        self._commit()
+
     def upload(
         self,
         actor: User,

@@ -1,6 +1,7 @@
 """Site-scoped incident and evidence reads; empty scope always returns no rows."""
 
 from uuid import UUID
+from datetime import datetime
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -26,6 +27,8 @@ class IncidentRepository:
         priority: str | None = None,
         site_id: UUID | None = None,
         query: str | None = None,
+        created_from: datetime | None = None,
+        created_to: datetime | None = None,
         limit: int | None = 200,
     ) -> list[Incident]:
         if not site_ids:
@@ -42,6 +45,10 @@ class IncidentRepository:
         if query:
             term = f"%{query.strip()}%"
             statement = statement.where(or_(Incident.id.ilike(term), Incident.type.ilike(term)))
+        if created_from:
+            statement = statement.where(Incident.created_at >= created_from)
+        if created_to:
+            statement = statement.where(Incident.created_at < created_to)
         statement = statement.order_by(Incident.created_at.desc())
         if limit is not None:
             statement = statement.limit(limit)

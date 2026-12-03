@@ -1,5 +1,6 @@
 """Request validation for the incident lifecycle API."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -11,8 +12,23 @@ class IncidentSearch(BaseModel):
     label: Literal["genuine", "false_positive", "duplicate", "uncertain"] | None = None
     priority: Literal["high", "medium", "low"] | None = None
     site: UUID | None = None
+    from_: datetime | None = Field(default=None, alias="from")
+    to: datetime | None = None
     q: str | None = Field(default=None, max_length=100)
     limit: int = Field(default=200, ge=1, le=500)
+
+    @field_validator("from_", "to")
+    @classmethod
+    def require_timezone(cls, value):
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Dates must include a timezone, for example Z.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.from_ and self.to and self.to <= self.from_:
+            raise ValueError("The to date must be later than the from date.")
+        return self
 
 
 class CreateIncidentRequest(BaseModel):

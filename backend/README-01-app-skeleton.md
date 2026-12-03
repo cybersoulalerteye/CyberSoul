@@ -10,7 +10,8 @@ that every other backend README depends on.
 
 - Python 3.11+
 - Flask application factory
-- SQLite for the single-instance prototype; PostgreSQL later for multi-user use
+- SQLite for development and tests; PostgreSQL is required for the controlled
+  pilot
 - SQLAlchemy and Alembic through Flask-SQLAlchemy and Flask-Migrate
 - Pydantic request and response DTOs
 - OpenCV and Ultralytics for the optional recorded-video worker

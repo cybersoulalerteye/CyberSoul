@@ -61,6 +61,28 @@ def test_production_environment_is_not_supported(monkeypatch: pytest.MonkeyPatch
         config_for_environment()
 
 
+def test_pilot_environment_requires_postgresql() -> None:
+    with pytest.raises(RuntimeError, match="must use PostgreSQL"):
+        create_app({
+            "FLASK_ENV": "pilot",
+            "SECRET_KEY": "test-only-secret",
+            "SQLALCHEMY_DATABASE_URI": "sqlite:///pilot.sqlite3",
+        })
+
+
+def test_pilot_accepts_postgresql_url_without_connecting() -> None:
+    app = create_app({
+        "FLASK_ENV": "pilot",
+        "SECRET_KEY": "test-only-secret",
+        "SQLALCHEMY_DATABASE_URI": (
+            "postgresql+psycopg://alerteye:test-password@localhost/alerteye"
+        ),
+    })
+
+    assert app.config["FLASK_ENV"] == "pilot"
+    assert app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql+psycopg://")
+
+
 def test_security_posture_reports_unverified_deployment_controls_as_required(
     client: FlaskClient,
 ) -> None:

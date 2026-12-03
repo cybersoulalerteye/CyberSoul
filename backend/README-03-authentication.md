@@ -17,7 +17,7 @@ security review and production hardening.
 - Login creates a Flask signed session cookie containing only the user ID.
   The user and their current active state and role are loaded from the database
   for every request; authorization does not trust role data from the cookie.
-- Cookies are HTTP-only, SameSite Strict, Secure when `FLASK_ENV=production`,
+- Cookies are HTTP-only, SameSite Strict, Secure when `FLASK_ENV=pilot`,
   and expire after 12 hours. `SECRET_KEY` must come from the environment.
 - Logout clears the browser cookie. A copied cookie cannot be revoked and may
   remain usable until expiry; disabling the account blocks it on the next
@@ -82,7 +82,7 @@ distributed brute-force defense.
 ## Configuration and deployment notes
 
 Set a random, private `SECRET_KEY` and the database URL in the environment.
-Only enable `SESSION_COOKIE_SECURE` behind HTTPS in production. TLS termination
+Only enable `SESSION_COOKIE_SECURE` behind HTTPS in pilot. TLS termination
 is a deployment responsibility and is not claimed by this Flask app. Cookie
 sessions have no CSRF token yet; any browser-facing production deployment must
 add and verify CSRF protection before enabling state-changing requests.

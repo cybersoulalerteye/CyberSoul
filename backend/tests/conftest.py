@@ -11,7 +11,7 @@ from app import create_app
 def app() -> Flask:
     return create_app(
         {
-            "FLASK_ENV": "testing",
+            "FLASK_ENV": "test",
             "TESTING": True,
             "SECRET_KEY": "test-only-secret",
             "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",

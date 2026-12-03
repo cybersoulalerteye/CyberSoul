@@ -68,10 +68,10 @@ Copy `.env.example` to `.env` for local development. `.env` is ignored by Git.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `FLASK_ENV` | `development` | `development`, `testing`, or `production` |
+| `FLASK_ENV` | `development` | `development`, `test`, or `pilot`; no production mode is certified |
 | `SECRET_KEY` | Required | Flask signing key; supply through the environment or secret store |
 | `DATABASE_URL` | `sqlite:///alerteye.db` | SQLAlchemy database URL |
-| `MEDIA_ROOT` | `./media` | Root managed by the storage adapter |
+| `MEDIA_ROOT` | `./instance/media` | Private root managed by the storage adapter |
 | `MAX_UPLOAD_MB` | `250` | Per-file upload limit; enforced while accepting the upload |
 | `DETECTOR_BACKEND` | `stub` | `stub` or `yolo` |
 | `DETECTOR_MODEL_PATH` | Empty | Model path used by a configured detector adapter |
@@ -120,9 +120,10 @@ Create a local signing key with
 `psycopg` driver included in `requirements.txt`. Vision dependencies are
 optional and isolated in `requirements-vision.txt`.
 
-For production WSGI serving, run `gunicorn wsgi:app` and provide
-`FLASK_ENV=production`, `SECRET_KEY`, and `DATABASE_URL` through the deployment
-environment.
+For pilot WSGI serving, run Gunicorn behind a TLS-terminating reverse proxy and
+provide `FLASK_ENV=pilot`, `SECRET_KEY`, and `DATABASE_URL` through the
+deployment environment. See `README-10-config-security-deployment-testing.md`;
+no production mode is certified.
 
 ## Database migrations
 

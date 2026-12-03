@@ -15,18 +15,25 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("processing_jobs", sa.Column(
-        "attempts", sa.Integer(), nullable=False, server_default="0"
-    ))
-    op.add_column("processing_jobs", sa.Column(
-        "warnings_json", sa.JSON(), nullable=False, server_default="[]"
-    ))
-    op.add_column("processing_jobs", sa.Column(
-        "requested_by_user_id", sa.Uuid(),
-        sa.ForeignKey("users.id", name="fk_processing_jobs_requested_by_user_id_users", ondelete="SET NULL"),
-        nullable=True,
-    ))
-    op.create_index("ix_processing_jobs_requested_by_user_id", "processing_jobs", ["requested_by_user_id"])
+    with op.batch_alter_table("processing_jobs") as batch_op:
+        batch_op.add_column(sa.Column(
+            "attempts", sa.Integer(), nullable=False, server_default="0"
+        ))
+        batch_op.add_column(sa.Column(
+            "warnings_json", sa.JSON(), nullable=False, server_default="[]"
+        ))
+        batch_op.add_column(sa.Column(
+            "requested_by_user_id", sa.Uuid(),
+            sa.ForeignKey(
+                "users.id",
+                name="fk_processing_jobs_requested_by_user_id_users",
+                ondelete="SET NULL",
+            ),
+            nullable=True,
+        ))
+        batch_op.create_index(
+            "ix_processing_jobs_requested_by_user_id", ["requested_by_user_id"],
+        )
 
     op.create_table(
         "worker_heartbeats",
@@ -40,7 +47,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("worker_heartbeats")
-    op.drop_index("ix_processing_jobs_requested_by_user_id", table_name="processing_jobs")
-    op.drop_column("processing_jobs", "requested_by_user_id")
-    op.drop_column("processing_jobs", "warnings_json")
-    op.drop_column("processing_jobs", "attempts")
+    with op.batch_alter_table("processing_jobs") as batch_op:
+        batch_op.drop_index("ix_processing_jobs_requested_by_user_id")
+        batch_op.drop_column("requested_by_user_id")
+        batch_op.drop_column("warnings_json")
+        batch_op.drop_column("attempts")

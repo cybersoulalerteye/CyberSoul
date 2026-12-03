@@ -6,10 +6,18 @@ from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 from werkzeug.utils import secure_filename
 
 from ..errors import ApiError
-from ..models import ProcessingJob, Site, User, VideoAsset, VideoSource
+from ..models import (
+    EvidenceDeletionRequest,
+    ProcessingJob,
+    Site,
+    User,
+    VideoAsset,
+    VideoSource,
+)
 from ..repositories.auth import AuditRepository
 from ..repositories.incidents import (
     IncidentForAssetRepository,
@@ -17,6 +25,7 @@ from ..repositories.incidents import (
     VideoAssetRepository,
 )
 from ..storage.adapters import EvidenceStorage
+from .media_deletion import remove_asset_media
 from .incidents import IncidentService
 
 ALLOWED_EXTENSIONS = {"mp4", "mov", "webm"}
@@ -90,7 +99,9 @@ class EvidenceService:
             )
             job = ProcessingJob(video_asset_id=asset_id, status="queued", progress_pct=0,
                                 requested_by_user_id=actor.id)
-            self.session.add_all([asset, job])
+            self.session.add(asset)
+            self.session.flush()
+            self.session.add(job)
             self.session.flush()
             self.audit.record(
                 action="evidence.uploaded", object_type="evidence", object_id=str(asset_id),
@@ -152,18 +163,120 @@ class EvidenceService:
             raise ApiError("media_not_found", "Media is not available.", 404)
         return asset
 
-    def delete(self, actor: User, asset_id: UUID, site_ids: set[UUID], ip: str | None) -> VideoAsset:
+    def request_deletion(
+        self, actor: User, asset_id: UUID, site_ids: set[UUID], reason: str, ip: str | None,
+    ) -> EvidenceDeletionRequest:
         asset = self.assets.get_for_sites(asset_id, site_ids)
         if asset is None:
             raise ApiError("evidence_not_found", "Evidence not found.", 404)
-        asset.deleted_at = datetime.now(timezone.utc)
+        deletion_request = EvidenceDeletionRequest(
+            video_asset_id=asset.id,
+            requested_by_user_id=actor.id,
+            reason=reason,
+            status="pending",
+        )
+        self.session.add(deletion_request)
+        self.session.flush()
         self.audit.record(
-            action="evidence.deleted", object_type="evidence", object_id=str(asset.id),
+            action="delete_request", object_type="evidence_deletion_request",
+            object_id=str(deletion_request.id),
             user_id=actor.id, org_id=actor.org_id, ip=ip,
-            details={"soft_deleted": True},
+            details={"asset_id": str(asset.id), "reason": reason, "status": "pending"},
         )
         self._commit()
-        return asset
+        return deletion_request
+
+    def approve_deletion(
+        self, actor: User, request_id: UUID, site_ids: set[UUID], *,
+        approval_reason: str, storage: EvidenceStorage, ip: str | None,
+    ) -> EvidenceDeletionRequest:
+        deletion_request = self.session.get(EvidenceDeletionRequest, request_id)
+        if deletion_request is None:
+            raise ApiError("deletion_request_not_found", "Deletion request not found.", 404)
+        asset = self.assets.get_for_sites(deletion_request.video_asset_id, site_ids)
+        if asset is None:
+            raise ApiError("deletion_request_not_found", "Deletion request not found.", 404)
+        if deletion_request.status == "completed":
+            raise ApiError("deletion_already_completed", "Evidence deletion is already complete.", 409)
+        if deletion_request.status == "pending":
+            if deletion_request.requested_by_user_id == actor.id:
+                raise ApiError(
+                    "separation_of_duties_required",
+                    "A different administrator must approve this deletion request.",
+                    409,
+                )
+            deletion_request.status = "approved"
+            deletion_request.approved_by_user_id = actor.id
+            deletion_request.approval_reason = approval_reason
+            deletion_request.reviewed_at = datetime.now(timezone.utc)
+            self.audit.record(
+                action="delete_request", object_type="evidence_deletion_request",
+                object_id=str(deletion_request.id), user_id=actor.id,
+                org_id=actor.org_id, ip=ip,
+                details={"asset_id": str(asset.id), "status": "approved",
+                         "reason": approval_reason},
+            )
+            self._commit()
+        elif deletion_request.approved_by_user_id != actor.id:
+            raise ApiError(
+                "deletion_approval_owned",
+                "Only the approving administrator can retry this deletion.",
+                403,
+            )
+
+        remove_asset_media(self.session, storage, asset)
+        asset.storage_key = None
+        asset.deleted_at = datetime.now(timezone.utc)
+        deletion_request.status = "completed"
+        deletion_request.completed_at = datetime.now(timezone.utc)
+        self.audit.record(
+            action="evidence.deleted", object_type="evidence",
+            object_id=str(asset.id), user_id=actor.id, org_id=actor.org_id, ip=ip,
+            details={
+                "deletion_request_id": str(deletion_request.id),
+                "requested_by_user_id": str(deletion_request.requested_by_user_id),
+                "approved_by_user_id": str(actor.id),
+                "request_reason": deletion_request.reason,
+                "approval_reason": deletion_request.approval_reason,
+                "irreversible": True,
+            },
+        )
+        self._commit()
+        return deletion_request
+
+    def list_deletion_requests(self, site_ids: set[UUID]) -> list[EvidenceDeletionRequest]:
+        if not site_ids:
+            return []
+        return list(self.session.scalars(
+            select(EvidenceDeletionRequest)
+            .join(VideoAsset, VideoAsset.id == EvidenceDeletionRequest.video_asset_id)
+            .where(VideoAsset.site_id.in_(site_ids))
+            .order_by(EvidenceDeletionRequest.requested_at.desc())
+        ))
+
+    @staticmethod
+    def serialize_deletion_request(deletion_request: EvidenceDeletionRequest) -> dict:
+        return {
+            "id": str(deletion_request.id),
+            "video_asset_id": str(deletion_request.video_asset_id),
+            "requested_by_user_id": str(deletion_request.requested_by_user_id),
+            "approved_by_user_id": (
+                str(deletion_request.approved_by_user_id)
+                if deletion_request.approved_by_user_id else None
+            ),
+            "reason": deletion_request.reason,
+            "approval_reason": deletion_request.approval_reason,
+            "status": deletion_request.status,
+            "requested_at": deletion_request.requested_at.isoformat(),
+            "reviewed_at": (
+                deletion_request.reviewed_at.isoformat()
+                if deletion_request.reviewed_at else None
+            ),
+            "completed_at": (
+                deletion_request.completed_at.isoformat()
+                if deletion_request.completed_at else None
+            ),
+        }
 
     @staticmethod
     def serialize_asset(asset: VideoAsset) -> dict:

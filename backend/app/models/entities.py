@@ -139,6 +139,34 @@ class ProcessingJob(Base):
     __table_args__ = (CheckConstraint("progress_pct >= 0 AND progress_pct <= 100", name="ck_processing_jobs_progress_range"),)
 
 
+class WorkerTask(Base):
+    __tablename__ = "worker_tasks"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    task_type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    status: Mapped[str] = enum_column("worker_task_status", "queued", "processing", "completed", "failed")
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class EvidenceDeletionRequest(Base):
+    __tablename__ = "evidence_deletion_requests"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    video_asset_id: Mapped[UUID] = mapped_column(ForeignKey("video_assets.id"), nullable=False, index=True)
+    requested_by_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    approved_by_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    approval_reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = enum_column("evidence_deletion_status", "pending", "approved", "completed")
+    requested_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
 class WorkerHeartbeat(Base):
     __tablename__ = "worker_heartbeats"
 

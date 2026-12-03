@@ -155,7 +155,6 @@ class IncidentService:
         rule = PriorityRuleEngine(self.session).select_rule(site_id, incident_type, actor.org_id)
         if rule is None:
             raise ApiError("no_matching_rule", "No enabled priority rule matches this incident type.", 422)
-        from ..rules.priority import PriorityRuleEngine
         explanation = PriorityRuleEngine.explain(
             rule, persistence_s=(max(item.frame_ts_s for item in detections) - min(item.frame_ts_s for item in detections)) if detections else 0,
             at=asset.captured_at or datetime.now(timezone.utc), timezone_name=site.timezone,

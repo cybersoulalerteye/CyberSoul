@@ -1,6 +1,7 @@
 """Environment-based configuration. Secrets are never given defaults."""
 
 import os
+from datetime import timedelta
 
 
 class BaseConfig:
@@ -15,6 +16,10 @@ class BaseConfig:
     DETECTOR_MODEL_PATH = os.environ.get("DETECTOR_MODEL_PATH") or None
     LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
     APP_VERSION = os.environ.get("APP_VERSION", "0.1.0")
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Strict"
+    SESSION_COOKIE_SECURE = os.environ.get("FLASK_ENV", "development").lower() == "production"
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
 
 
 class DevelopmentConfig(BaseConfig):

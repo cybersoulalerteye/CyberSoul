@@ -11,6 +11,7 @@ from .entities import (
     Rule,
     Site,
     User,
+    UserSite,
     VideoAsset,
     VideoSource,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "Rule",
     "Site",
     "User",
+    "UserSite",
     "VideoAsset",
     "VideoSource",
 ]

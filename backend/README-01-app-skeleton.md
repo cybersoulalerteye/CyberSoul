@@ -139,6 +139,7 @@ suite from `backend/` with `pytest`.
 
 ## Authentication boundary
 
-The existing `security/auth` package currently exposes FastAPI integration.
-It is not mounted into this Flask application. Add an explicit adapter or
-service boundary before treating those routes as part of this Flask API.
+The Flask API uses signed session cookies with the user ID reloaded from the
+database on every request. Passwords use bcrypt. See
+`README-03-authentication.md` for roles, site scoping, audit events, and the
+prototype limits of this implementation.

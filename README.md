@@ -1,10 +1,11 @@
 # CyberSoul AlertEye
 
-AlertEye is organized into three top-level areas:
+AlertEye is organized into four top-level areas:
 
 | Folder | Contents |
 | --- | --- |
 | `frontend/` | React application shell, shared UI components, and shared mock data. |
+| `backend/` | Flask application factory, configuration, API modules, and database migrations. |
 | `security/` | Security/authentication service code and the Security module UI. |
 | `monitoring/` | Monitoring pages, shared monitoring guardrail components, and their styles. |
 
@@ -26,6 +27,19 @@ npm run dev
 cd frontend
 npm run build
 ```
+
+## Run the backend
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+flask --app wsgi run --debug
+```
+
+Backend settings and environment variables are documented in
+[backend/README-01-app-skeleton.md](backend/README-01-app-skeleton.md).
 
 ## Security service
 

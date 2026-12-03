@@ -26,6 +26,10 @@ security review and production hardening.
   and may use at most 72 UTF-8 bytes (bcrypt limit).
 - Login errors use the same message for unknown email, wrong password, and
   inactive account. No email address is written to failed-login audit details.
+- Email is case-insensitively unique within an organisation. Because this
+  prototype login form does not select an organisation, a matching email in
+  multiple organisations is treated as ambiguous and authentication fails
+  closed.
 
 ## Roles and site scope
 
@@ -43,6 +47,10 @@ accepted only when the site belongs to the acting admin's organisation.
 Incident and evidence repository reads require a site ID set and return no
 records for an empty set. Routes can use `@require_role(...)` and
 `@require_site_scope` to enforce these checks before reading site data.
+Assignments cascade when their user or site is deleted; sites referenced by
+incidents or rules cannot be deleted until those references are removed through
+the reviewed lifecycle. User API responses are explicit projections and never
+include password hashes.
 
 ## Endpoints
 
@@ -90,7 +98,9 @@ Do not claim MFA, SSO, enterprise identity, or production-grade authentication.
 
 Apply schema changes with `alembic upgrade head` or
 `flask --app wsgi db upgrade`. Revision `0002_auth_scope` adds `user_sites` and
-allows anonymous authentication audit events.
+allows anonymous authentication audit events. Revision
+`0009_core_identity_schema` adds the per-organisation email/site constraints
+and assignment delete behavior.
 
 To bootstrap a new organisation and its first administrator, apply migrations
 then run this interactive command from `backend/` (the password is prompted

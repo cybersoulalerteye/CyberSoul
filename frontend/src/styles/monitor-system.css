@@ -1,0 +1,42 @@
+.system-page { min-width: 0; }
+.system-prototype-note { margin-bottom: 15px; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text-muted); font-size: var(--text-sm); }
+.system-components { margin-bottom: 15px; }
+.system-components > h2 { margin: 0 0 10px; font-size: var(--text-lg); }
+.system-component-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.system-component-card { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.system-component-heading { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.system-component-heading h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.system-health-status { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
+.system-health-status i { width: 7px; height: 7px; border: 1px solid #94a3b8; border-radius: 50%; }
+.system-component-card dl { display: grid; gap: 7px; margin: 0; }
+.system-component-card dl > div { display: flex; justify-content: space-between; gap: 10px; font-size: var(--text-xs); }
+.system-component-card dt { color: var(--text-muted); }
+.system-component-card dd { margin: 0; text-align: right; }
+.system-component-card > p { margin: 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 10px; line-height: 16px; }
+.system-panel { margin-bottom: 15px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.system-panel-heading { padding: 13px 15px; }
+.system-panel-heading h2 { margin: 0; font-size: var(--text-lg); }
+.system-panel-heading p { margin: 3px 0 0; color: var(--text-muted); font-size: var(--text-xs); }
+.system-errors-table-wrap,.system-trend-table { overflow-x: auto; }
+.system-errors-table-wrap table,.system-trend-table table { width: 100%; min-width: 570px; border-collapse: collapse; text-align: left; }
+.system-errors-table-wrap th,.system-trend-table th { padding: 8px 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
+.system-errors-table-wrap td,.system-trend-table td { padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: var(--text-xs); }
+.system-errors-table-wrap tbody tr { cursor: pointer; }
+.system-errors-table-wrap tbody tr:hover,.system-errors-table-wrap tbody tr:focus-visible { outline: none; background: var(--bg); }
+.system-trend-table table { min-width: 0; }
+.system-spark { display: flex; height: 44px; align-items: flex-end; gap: 3px; }
+.system-spark i { width: 7px; min-height: 3px; background: var(--accent); }
+.system-forbidden { max-width: 540px; margin: 40px auto; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-muted); }
+.system-forbidden h1 { margin: 0 0 8px; color: var(--text); font-size: var(--text-xl); }
+.system-forbidden p { margin: 0; }
+.system-error-overlay { position: fixed; z-index: 100; inset: 0; display: flex; justify-content: flex-end; background: rgb(23 23 23 / 28%); }
+.system-error-drawer { width: min(400px,100vw); height: 100%; padding: 16px; border-left: 1px solid var(--border); background: var(--surface); }
+.system-error-drawer header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.system-error-drawer h2 { margin: 0; font-size: var(--text-lg); }
+.system-error-drawer header button { border: 0; background: transparent; font-size: 20px; cursor: pointer; }
+.system-error-drawer dl { display: grid; gap: 12px; margin: 16px 0; }
+.system-error-drawer dl > div { display: grid; grid-template-columns: 100px 1fr; gap: 9px; }
+.system-error-drawer dt { color: var(--text-muted); font-size: var(--text-xs); }
+.system-error-drawer dd { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+@media (max-width: 900px) { .system-component-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 640px) { .system-component-grid { grid-template-columns: 1fr; }.system-trend-table table { min-width: 500px; } }

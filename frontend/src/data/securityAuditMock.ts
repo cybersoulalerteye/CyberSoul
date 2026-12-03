@@ -1,4 +1,4 @@
-export type SecurityAuditAction = "view" | "export" | "status_change" | "assign" | "resolve" | "delete_request" | "footage_view" | "footage_export" | "retention_change" | "permission_change" | "handover_note" | "handover_acknowledged";
+export type SecurityAuditAction = "view" | "export" | "status_change" | "assign" | "resolve" | "delete_request" | "footage_view" | "footage_export" | "retention_change" | "permission_change" | "handover_note" | "handover_acknowledged" | "notification_retry";
 export type SecurityAuditRecord = { id: string; timestamp: string; user: string; role: string; action: SecurityAuditAction; object_type: "incident" | "evidence" | "policy" | "permission"; object_id: string; site: string; details: string; deleted?: boolean; object_exists: boolean };
 
 const now = Date.now();
@@ -19,7 +19,7 @@ export const securityAuditRecords: SecurityAuditRecord[] = [
 ];
 
 export const securityAuditActionLabels: Record<SecurityAuditAction, string> = {
-  view: "Viewed", export: "Exported", status_change: "Changed status", assign: "Assigned", resolve: "Resolved", delete_request: "Deletion request", footage_view: "Viewed footage", footage_export: "Exported footage", retention_change: "Changed retention", permission_change: "Changed permission", handover_note: "Saved handover note", handover_acknowledged: "Acknowledged handover",
+  view: "Viewed", export: "Exported", status_change: "Changed status", assign: "Assigned", resolve: "Resolved", delete_request: "Deletion request", footage_view: "Viewed footage", footage_export: "Exported footage", retention_change: "Changed retention", permission_change: "Changed permission", handover_note: "Saved handover note", handover_acknowledged: "Acknowledged handover", notification_retry: "Retried notification",
 };
 
 const handoverAuditStorageKey = "cybersoul.security.audit.handover";

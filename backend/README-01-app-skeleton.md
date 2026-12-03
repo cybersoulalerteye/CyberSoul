@@ -35,6 +35,7 @@ app/
   errors.py       # Typed errors and API error handlers
 tests/            # pytest app fixture and endpoint contract checks
 migrations/       # Generated and maintained with Flask-Migrate
+scripts/          # Maintenance and clearly labeled sample-data scripts
 requirements.txt
 requirements-dev.txt
 requirements-vision.txt
@@ -125,9 +126,11 @@ environment.
 
 ## Database migrations
 
-Initialize migrations once with `flask --app wsgi db init`. Generate a reviewed
-revision with `flask --app wsgi db migrate -m "describe schema change"`, then
-apply it with `flask --app wsgi db upgrade`.
+The initial schema is in `migrations/versions/0001_initial.py`. Apply it with
+`alembic upgrade head` or `flask --app wsgi db upgrade`. Generate later reviewed
+revisions with `flask --app wsgi db migrate -m "describe schema change"`, then
+apply them with `flask --app wsgi db upgrade`. See
+`README-02-database-schema.md` for the schema and seed command.
 
 ## Tests
 

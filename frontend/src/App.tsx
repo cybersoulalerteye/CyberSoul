@@ -20,6 +20,7 @@ import { SecurityAuditPage } from "./pages/SecurityAuditPage";
 import { SecurityRecoveryPage } from "./pages/SecurityRecoveryPage";
 import { SecurityIntegrationsPage } from "./pages/SecurityIntegrationsPage";
 import { MonitorPage } from "./pages/MonitorPage";
+import { MonitorSourcesPage } from "./pages/MonitorSourcesPage";
 import {
   Avatar,
   Badge,
@@ -199,6 +200,7 @@ export default function App() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="monitor" element={<MonitorPage />} />
+        <Route path="monitor/sources" element={<MonitorSourcesPage />} />
         <Route path="incidents" element={<IncidentsPage />} />
         <Route path="incidents/:id" element={<IncidentDetailPage />} />
         <Route path="evidence/upload" element={<EvidencePage />} />

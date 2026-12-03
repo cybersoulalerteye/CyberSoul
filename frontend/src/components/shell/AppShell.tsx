@@ -15,6 +15,7 @@ import { Avatar, Breadcrumb } from "../ui";
 
 const operations = [
   { label: "Live Ops", to: "/monitor", icon: Activity },
+  { label: "Source Health", to: "/monitor/sources", icon: Camera },
   { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
   { label: "Incidents", to: "/incidents", icon: Siren },
   { label: "Evidence", to: "/evidence", icon: FileSearch },

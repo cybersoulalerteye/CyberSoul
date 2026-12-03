@@ -208,6 +208,7 @@ class Rule(Base):
     __tablename__ = "rules"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    org_id: Mapped[UUID | None] = mapped_column(ForeignKey("organisations.id"), index=True)
     site_id: Mapped[UUID | None] = mapped_column(ForeignKey("sites.id"), index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)

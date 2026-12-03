@@ -81,8 +81,10 @@ class IncidentService:
         priority_override: str | None = None,
         priority_reason_override: str | None = None,
         dedupe_identity: str | None = None,
+        system_generated: bool = False,
     ) -> tuple[Incident, bool]:
-        self._require_operator(actor)
+        if not system_generated:
+            self._require_operator(actor)
         if site_id not in site_ids:
             raise ApiError("forbidden", "You do not have permission to access this site.", 403)
         site = self.session.get(Site, site_id)

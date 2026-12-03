@@ -34,6 +34,10 @@ def create_app(config: Any | None = None) -> Flask:
         raise RuntimeError("DETECTOR_BACKEND must be either 'stub' or 'yolo'")
     if app.config["MAX_UPLOAD_MB"] <= 0:
         raise RuntimeError("MAX_UPLOAD_MB must be a positive integer")
+    if app.config["WORKER_SAMPLE_FPS"] <= 0 or app.config["WORKER_CONCURRENCY"] < 1:
+        raise RuntimeError("Worker sample rate and concurrency must be positive")
+    if app.config["WORKER_MAX_ATTEMPTS"] < 1 or app.config["WORKER_POLL_SECONDS"] <= 0:
+        raise RuntimeError("Worker retry and polling settings must be positive")
 
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     # Allow bounded multipart headers/fields in addition to the file-size cap.

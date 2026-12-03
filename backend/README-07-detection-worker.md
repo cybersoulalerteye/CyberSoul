@@ -1,0 +1,63 @@
+# README 07 — Detection Worker & Job Processing
+# CyberSoul AlertEye Backend
+
+## Run the worker
+
+Install the recorded-video dependencies from `requirements-vision.txt`, set the
+same `DATABASE_URL`, `MEDIA_ROOT`, and `SECRET_KEY` as the API, then run:
+
+```powershell
+python -m app.workers
+```
+
+The worker polls queued jobs, starting with one worker by default. Set
+`WORKER_CONCURRENCY` to increase the number of polling threads. A database row
+lock plus a conditional status update claims a job once. Claiming increments
+`attempts`, records `started_at`, moves the asset to Processing, and updates the
+worker heartbeat.
+
+## Processing pipeline
+
+The worker opens each asset through the private evidence storage adapter and
+copies it into a short-lived private temporary file for OpenCV. Frames are
+sampled at `WORKER_SAMPLE_FPS` (default 2). `DETECTOR_BACKEND=stub` returns a
+deterministic normalized person box for development. `DETECTOR_BACKEND=yolo`
+loads `DETECTOR_MODEL_PATH` using the optional Ultralytics dependency. A simple
+IoU tracker assigns per-asset track IDs. Detections are batch inserted with
+raw detector confidence as context only; confidence never contributes to
+incident priority.
+
+The job becomes Completed after detections are persisted. The worker then
+calls `RuleEvaluationService` on the completed asset. Qualifying rule
+candidates create audited incidents linked to recorded evidence. Rule
+evaluation errors leave the processing job Completed with a
+`rule_evaluation_failed` warning so already saved detections are not lost.
+
+Progress is committed periodically, up to 95%, and set to 100% on completion.
+`GET /api/jobs/:id` and the evidence detail endpoint expose status, progress,
+attempts, sanitized error code, and warnings. No stack traces or local storage
+paths are returned. Worker heartbeat rows record last-seen time and active job.
+
+## Retry and failures
+
+Failures use stable codes such as `unreadable_video`, `detector_unavailable`,
+`detector_error`, and `processing_error`. Jobs automatically return to Queued
+until `WORKER_MAX_ATTEMPTS` (default 3) is reached, then stay Failed. A
+site-authorized operator, manager, or admin can explicitly retry a Failed job
+with `POST /api/jobs/:id/retry`; that action is audited and starts a new retry
+budget. Reprocessing clears earlier detections for the same job first.
+
+If decoding ends after valid frames, the job completes with a warning. A video
+that cannot produce a readable first frame fails without creating incidents.
+All processing concerns recorded evidence only; job success is not an accuracy
+claim and does not imply live camera support.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `WORKER_SAMPLE_FPS` | `2` | Upper sampling rate for decoded video frames |
+| `WORKER_CONCURRENCY` | `1` | Number of independent polling worker threads |
+| `WORKER_MAX_ATTEMPTS` | `3` | Automatic claims before terminal failure |
+| `WORKER_POLL_SECONDS` | `2` | Idle poll interval |
+| `WORKER_PROGRESS_EVERY` | `10` | Sampled frames between progress commits |

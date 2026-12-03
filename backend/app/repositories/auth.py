@@ -1,0 +1,57 @@
+"""Authentication, user, site assignment, and audit data access."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import AuditLog, Site, User, UserSite
+from .base import BaseRepository
+
+
+class UserRepository(BaseRepository[User]):
+    def __init__(self, session: Session) -> None:
+        super().__init__(session, User)
+
+    def by_email(self, email: str) -> User | None:
+        return self.session.scalar(select(User).where(User.email == email))
+
+    def in_org(self, org_id: UUID) -> list[User]:
+        return list(self.session.scalars(select(User).where(User.org_id == org_id).order_by(User.email)))
+
+    def assignments(self, user_id: UUID) -> list[Site]:
+        return list(self.session.scalars(
+            select(Site).join(UserSite, UserSite.site_id == Site.id)
+            .where(UserSite.user_id == user_id).order_by(Site.name)
+        ))
+
+    def assigned_site_ids(self, user_id: UUID) -> set[UUID]:
+        return set(self.session.scalars(select(UserSite.site_id).where(UserSite.user_id == user_id)))
+
+    def assign_sites(self, user_id: UUID, site_ids: set[UUID]) -> None:
+        self.session.execute(UserSite.__table__.delete().where(UserSite.user_id == user_id))
+        self.session.add_all(UserSite(user_id=user_id, site_id=site_id) for site_id in site_ids)
+
+
+class SiteRepository(BaseRepository[Site]):
+    def __init__(self, session: Session) -> None:
+        super().__init__(session, Site)
+
+    def in_org(self, org_id: UUID) -> list[Site]:
+        return list(self.session.scalars(select(Site).where(Site.org_id == org_id).order_by(Site.name)))
+
+
+class AuditRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def record(
+        self, *, action: str, object_type: str, object_id: str,
+        user_id: UUID | None, org_id: UUID | None, ip: str | None,
+        details: dict | None = None,
+    ) -> None:
+        self.session.add(AuditLog(
+            org_id=org_id, user_id=user_id, action=action,
+            object_type=object_type, object_id=object_id,
+            details_json=details or {}, ip=ip,
+        ))

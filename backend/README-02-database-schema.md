@@ -21,6 +21,7 @@ current ORM mappings. The initial migration is a frozen schema snapshot in
 | --- | --- |
 | `organisations` | UUID id, name, created_at |
 | `users` | UUID id, org_id FK, globally unique email, password_hash, role (`admin`, `manager`, `operator`, `viewer`), is_active, created_at |
+| `user_sites` | Composite key `(user_id, site_id)`, assigned_at; site assignments for operator/viewer roles |
 | `sites` | UUID id, org_id FK, name, region, timezone, created_at |
 | `video_sources` | UUID id, site_id FK, label, type (`ip_camera`, `nvr`, `vms`, `file`), make_model, protocol (`rtsp`, `onvif`, `vendor_api`, `upload`), status (`planned`, `testing`, `supported`, `unsupported`), notes, created_at |
 | `video_assets` | UUID id, site_id FK, nullable source_id FK, generated filename, original_name, size_bytes, duration_s, captured_at, status (`queued`, `processing`, `ready`, `failed`), created_at |
@@ -30,7 +31,7 @@ current ORM mappings. The initial migration is a frozen schema snapshot in
 | `evidence` | UUID id, incident_id FK, video_asset_id FK, clip_start_s, clip_end_s, storage_key, created_at |
 | `incident_actions` | UUID id, incident_id FK, user_id FK, action_type, payload_json, created_at |
 | `rules` | UUID id, nullable site_id FK, name, event_type, zone_json, persistence_s, cooldown_s, time_window_json, priority (`high`, `medium`, `low`), enabled, created_at, updated_at |
-| `audit_logs` | UUID id, org_id FK, nullable user_id FK, action, object_type, object_id, details_json, ip, created_at; indexes `(object_type, object_id)` and `created_at` |
+| `audit_logs` | UUID id, nullable org_id and user_id FKs (anonymous failed sign-in events have neither), action, object_type, object_id, details_json, ip, created_at; indexes `(object_type, object_id)` and `created_at` |
 
 All timestamps use the `UTCDateTime` type: it requires timezone-aware input,
 normalizes writes to UTC, and restores UTC awareness when SQLite returns a naive
@@ -60,8 +61,9 @@ alembic upgrade head
 ```
 
 The equivalent Flask-Migrate command is `flask --app wsgi db upgrade`. The
-initial `0001_initial.py` migration creates the 12 tables, foreign keys, check
-constraints, and indexes. For each schema change, generate a revision with
+initial `0001_initial.py` migration creates the 12 core tables, foreign keys,
+check constraints, and indexes. Revision `0002_auth_scope` adds `user_sites`
+and makes `audit_logs.org_id` nullable for anonymous failed login events. For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.
 

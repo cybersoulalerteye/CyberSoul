@@ -5,6 +5,7 @@ import {
   Camera,
   FileSearch,
   LayoutDashboard,
+  Activity,
   Settings,
   ShieldCheck,
   Siren,
@@ -13,6 +14,7 @@ import {
 import { Avatar, Breadcrumb } from "../ui";
 
 const operations = [
+  { label: "Live Ops", to: "/monitor", icon: Activity },
   { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
   { label: "Incidents", to: "/incidents", icon: Siren },
   { label: "Evidence", to: "/evidence", icon: FileSearch },

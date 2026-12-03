@@ -17,6 +17,7 @@ import "./styles/security.css";
 import "./styles/monitor.css";
 import "./styles/monitor-sources.css";
 import "./styles/monitor-jobs.css";
+import "./styles/monitor-quality.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -19,6 +19,7 @@ import "./styles/monitor-sources.css";
 import "./styles/monitor-jobs.css";
 import "./styles/monitor-quality.css";
 import "./styles/monitor-feed.css";
+import "./styles/monitor-heatmap.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

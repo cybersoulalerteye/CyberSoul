@@ -21,6 +21,11 @@ class BaseConfig:
     SESSION_COOKIE_SECURE = os.environ.get("FLASK_ENV", "development").lower() == "production"
     PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
     ALLOW_UNCERTAIN_RESOLUTION = os.environ.get("ALLOW_UNCERTAIN_RESOLUTION", "false").lower() == "true"
+    WORKER_SAMPLE_FPS = float(os.environ.get("WORKER_SAMPLE_FPS", "2"))
+    WORKER_CONCURRENCY = int(os.environ.get("WORKER_CONCURRENCY", "1"))
+    WORKER_MAX_ATTEMPTS = int(os.environ.get("WORKER_MAX_ATTEMPTS", "3"))
+    WORKER_POLL_SECONDS = float(os.environ.get("WORKER_POLL_SECONDS", "2"))
+    WORKER_PROGRESS_EVERY = int(os.environ.get("WORKER_PROGRESS_EVERY", "10"))
 
 
 class DevelopmentConfig(BaseConfig):

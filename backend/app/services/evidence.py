@@ -79,7 +79,8 @@ class EvidenceService:
                 size_bytes=size_bytes,
                 status="queued",
             )
-            job = ProcessingJob(video_asset_id=asset_id, status="queued", progress_pct=0)
+            job = ProcessingJob(video_asset_id=asset_id, status="queued", progress_pct=0,
+                                requested_by_user_id=actor.id)
             self.session.add_all([asset, job])
             self.session.flush()
             self.audit.record(
@@ -123,6 +124,8 @@ class EvidenceService:
             "evidence": self.serialize_asset(asset),
             "jobs": [{"id": str(job.id), "status": job.status,
                       "progress_pct": job.progress_pct,
+                      "attempts": job.attempts, "error_code": job.error_code,
+                      "warnings": list(job.warnings_json or []),
                       "queued_at": job.queued_at.isoformat(),
                       "started_at": job.started_at.isoformat() if job.started_at else None,
                       "completed_at": job.completed_at.isoformat() if job.completed_at else None}

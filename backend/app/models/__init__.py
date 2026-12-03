@@ -14,6 +14,7 @@ from .entities import (
     UserSite,
     VideoAsset,
     VideoSource,
+    WorkerHeartbeat,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "UserSite",
     "VideoAsset",
     "VideoSource",
+    "WorkerHeartbeat",
 ]

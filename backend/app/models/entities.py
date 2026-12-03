@@ -129,11 +129,22 @@ class ProcessingJob(Base):
     status: Mapped[str] = enum_column("processing_job_status", "queued", "processing", "completed", "failed")
     progress_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error_code: Mapped[str | None] = mapped_column(String(100))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    warnings_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    requested_by_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     queued_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     __table_args__ = (CheckConstraint("progress_pct >= 0 AND progress_pct <= 100", name="ck_processing_jobs_progress_range"),)
+
+
+class WorkerHeartbeat(Base):
+    __tablename__ = "worker_heartbeats"
+
+    worker_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    active_job_id: Mapped[UUID | None] = mapped_column(ForeignKey("processing_jobs.id", ondelete="SET NULL"))
 
 
 class Detection(Base):

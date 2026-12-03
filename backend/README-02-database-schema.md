@@ -25,7 +25,7 @@ current ORM mappings. The initial migration is a frozen schema snapshot in
 | `sites` | UUID id, org_id FK, name, region, timezone, created_at |
 | `video_sources` | UUID id, site_id FK, label, type (`ip_camera`, `nvr`, `vms`, `file`), make_model, protocol (`rtsp`, `onvif`, `vendor_api`, `upload`), status (`planned`, `testing`, `supported`, `unsupported`), notes, created_at |
 | `video_assets` | UUID id, site_id FK, nullable source_id FK, generated filename, nullable private storage_key, sanitized original_name, size_bytes, duration_s, captured_at, status (`queued`, `processing`, `ready`, `failed`), nullable deleted_at, created_at |
-| `processing_jobs` | UUID id, video_asset_id FK, status (`queued`, `processing`, `completed`, `failed`), progress_pct (0–100), error_code, queued_at, started_at, completed_at |
+| `processing_jobs` | UUID id, video_asset_id FK, status (`queued`, `processing`, `completed`, `failed`), progress_pct (0–100), error_code, attempts, warnings_json, nullable requester FK, queued_at, started_at, completed_at |
 | `detections` | UUID id, processing_job_id FK, video_asset_id FK, label, confidence (0–1), bbox_json, frame_ts_s, tracker_id, created_at; index `(video_asset_id, label)` |
 | `incidents` | Short code id, site_id FK, nullable source_id and video_asset_id FKs, type, rule-derived priority (`high`, `medium`, `low`) and priority_reason, status (`new`, `assigned`, `acknowledged`, `investigating`, `escalated`, `resolved`, `closed`), nullable review_label (`genuine`, `false_positive`, `duplicate`, `uncertain`), nullable owner_user_id FK, nullable unique dedupe_key, related_ids_json, created_at, updated_at, closed_at |
 | `evidence` | UUID id, incident_id FK, video_asset_id FK, clip_start_s, clip_end_s, storage_key, created_at |
@@ -66,7 +66,9 @@ check constraints, and indexes. Revision `0002_auth_scope` adds `user_sites`
 and makes `audit_logs.org_id` nullable for anonymous failed login events.
 Revision `0003_incident_lifecycle` adds incident deduplication and related-ID
 metadata. Revision `0004_private_evidence` adds private media storage keys and
-soft-delete timestamps. For each schema change, generate a revision with
+soft-delete timestamps. Revision `0005_rule_tenancy` scopes rules to
+organisations. Revision `0006_worker_processing` adds job retry state and worker
+heartbeats. For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.
 

@@ -34,13 +34,17 @@ class VideoJobWorker:
     """Claim and process one queued job at a time on this worker instance."""
 
     def __init__(self, session: Session, storage: EvidenceStorage, *, detector_backend: str = "stub",
-                 detector_model_path: str | None = None, sample_fps: float = 2,
+                 detector_model_path: str | None = None, detector_conf: float = 0.25,
+                 detector_device: str = "cpu", detector_imgsz: int = 640, sample_fps: float = 2,
                  max_attempts: int = 3, progress_every: int = 10,
                  worker_id: str | None = None) -> None:
         self.session = session
         self.storage = storage
         self.detector_backend = detector_backend
         self.detector_model_path = detector_model_path
+        self.detector_conf = detector_conf
+        self.detector_device = detector_device
+        self.detector_imgsz = detector_imgsz
         self.sample_fps = sample_fps
         self.max_attempts = max_attempts
         self.progress_every = max(1, progress_every)
@@ -261,7 +265,10 @@ class VideoJobWorker:
             if self.detector_backend == "stub":
                 self._detector_instance = StubDetector()
             elif self.detector_backend == "yolo":
-                self._detector_instance = YoloDetector(self.detector_model_path)
+                self._detector_instance = YoloDetector(
+                    self.detector_model_path, conf=self.detector_conf,
+                    device=self.detector_device, imgsz=self.detector_imgsz,
+                )
             else:
                 raise WorkerFailure("detector_unavailable")
         except Exception as exc:
@@ -347,6 +354,9 @@ def run_worker_loop(app, worker_number: int, stop: Event) -> None:
             db.session, app.extensions["evidence_storage"],
             detector_backend=app.config["DETECTOR_BACKEND"],
             detector_model_path=app.config.get("DETECTOR_MODEL_PATH"),
+            detector_conf=app.config["DETECTOR_CONF"],
+            detector_device=app.config["DETECTOR_DEVICE"],
+            detector_imgsz=app.config["DETECTOR_IMGSZ"],
             sample_fps=app.config["WORKER_SAMPLE_FPS"],
             max_attempts=app.config["WORKER_MAX_ATTEMPTS"],
             progress_every=app.config["WORKER_PROGRESS_EVERY"],

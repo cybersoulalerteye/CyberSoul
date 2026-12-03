@@ -1,0 +1,85 @@
+"""Unit checks for the YOLO adapter contract and stable label mapping."""
+
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from app.detection.adapters import StubDetector, YoloDetector, normalize_label
+
+
+class _TensorValue:
+    def __init__(self, value):
+        self.value = value
+
+    def item(self):
+        return self.value
+
+
+class _Box:
+    def __init__(self, xyxy, class_id, confidence):
+        self.xyxy = [SimpleNamespace(tolist=lambda: xyxy)]
+        self.cls = [_TensorValue(class_id)]
+        self.conf = [_TensorValue(confidence)]
+
+
+class _FakeYolo:
+    instance = None
+
+    def __init__(self, model_path):
+        self.model_path = model_path
+        self.calls = []
+        _FakeYolo.instance = self
+
+    def predict(self, frame, **kwargs):
+        self.calls.append((frame, kwargs))
+        boxes = [
+            _Box([10, 20, 110, 80], 0, 0.9),
+            _Box([120, 10, 190, 90], 1, 0.8),
+            _Box([1, 1, 20, 20], 2, 0.7),
+            _Box([0, 0, 30, 30], 3, 0.6),
+        ]
+        return [SimpleNamespace(boxes=boxes,
+                                names={0: "person", 1: "car", 2: "chair", 3: "unlisted_class"})]
+
+
+@pytest.mark.parametrize(("input_label", "expected"), [
+    ("Person", "person"), ("pedestrian", "person"), ("car", "vehicle"),
+    ("motorcycle", "vehicle"), ("chair", "other"), ("other", "other"),
+    ("unlisted_class", None),
+])
+def test_normalize_label(input_label, expected):
+    assert normalize_label(input_label) == expected
+
+
+def test_yolo_adapter_matches_stub_contract_and_warms_up(tmp_path, monkeypatch):
+    model_file = tmp_path / "detector.onnx"
+    model_file.write_bytes(b"test model placeholder")
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=_FakeYolo))
+
+    detector = YoloDetector(str(model_file), conf=0.35, device="cpu", imgsz=320)
+    frame = np.zeros((100, 200, 3), dtype=np.uint8)
+    detections = detector.detect(frame)
+    stub_result = StubDetector().detect(frame)
+
+    assert len(_FakeYolo.instance.calls) == 2  # warm-up and the requested frame
+    assert _FakeYolo.instance.calls[0][1] == {
+        "conf": 0.35, "device": "cpu", "imgsz": 320, "verbose": False,
+    }
+    assert {"label", "confidence", "bbox"} == set(stub_result[0]) == set(detections[0])
+    assert [item["label"] for item in detections] == ["person", "vehicle", "other"]
+    assert detections[0]["bbox"] == {"x1": 0.05, "y1": 0.2, "x2": 0.55, "y2": 0.8}
+    assert all(0 <= coordinate <= 1 for item in detections
+               for coordinate in item["bbox"].values())
+
+
+def test_yolo_adapter_rejects_invalid_frame_before_inference(tmp_path, monkeypatch):
+    model_file = tmp_path / "detector.pt"
+    model_file.touch()
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=_FakeYolo))
+    detector = YoloDetector(str(model_file))
+
+    with pytest.raises(ValueError, match="uint8 BGR"):
+        detector.detect(np.zeros((10, 10), dtype=np.uint8))
+    assert len(_FakeYolo.instance.calls) == 1  # warm-up only

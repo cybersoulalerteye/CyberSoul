@@ -6,3 +6,4 @@ instance/
 media/
 migrations/versions/__pycache__/
 .pytest_cache/
+reports/eval_*.json

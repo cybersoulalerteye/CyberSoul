@@ -14,6 +14,9 @@ class BaseConfig:
     MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "250"))
     DETECTOR_BACKEND = os.environ.get("DETECTOR_BACKEND", "stub").lower()
     DETECTOR_MODEL_PATH = os.environ.get("DETECTOR_MODEL_PATH") or None
+    DETECTOR_CONF = float(os.environ.get("DETECTOR_CONF", "0.25"))
+    DETECTOR_DEVICE = os.environ.get("DETECTOR_DEVICE", "cpu").strip()
+    DETECTOR_IMGSZ = int(os.environ.get("DETECTOR_IMGSZ", "640"))
     LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
     APP_VERSION = os.environ.get("APP_VERSION", "0.1.0")
     SESSION_COOKIE_HTTPONLY = True

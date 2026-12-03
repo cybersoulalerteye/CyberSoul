@@ -1,7 +1,40 @@
 """Interfaces for recorded-frame detection and object tracking backends."""
 
 from collections.abc import Sequence
+import logging
+from pathlib import Path
 from typing import Any, Protocol
+
+logger = logging.getLogger(__name__)
+
+VEHICLE_NAMES = {
+    "vehicle", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat",
+}
+PERSON_NAMES = {"person", "pedestrian"}
+KNOWN_OTHER_NAMES = {
+    "other",
+    "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog",
+    "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella",
+    "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball", "kite",
+    "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket", "bottle",
+    "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple", "sandwich",
+    "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch",
+    "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote",
+    "keyboard", "cell phone", "microwave", "oven", "toaster", "sink", "refrigerator", "book",
+    "clock", "vase", "scissors", "teddy bear", "hair drier", "toothbrush",
+}
+
+
+def normalize_label(label: str) -> str | None:
+    """Map known detector names into the stable person/vehicle/other taxonomy."""
+    normalized = " ".join(str(label).strip().lower().replace("_", " ").split())
+    if normalized in PERSON_NAMES:
+        return "person"
+    if normalized in VEHICLE_NAMES:
+        return "vehicle"
+    if normalized in KNOWN_OTHER_NAMES:
+        return "other"
+    return None
 
 
 class DetectorAdapter(Protocol):
@@ -26,29 +59,60 @@ class StubDetector:
 
 
 class YoloDetector:
-    """Ultralytics adapter returning normalized boxes and raw detector confidence."""
+    """Ultralytics adapter with a stable label set and normalized boxes."""
 
-    def __init__(self, model_path: str) -> None:
+    def __init__(self, model_path: str, conf: float = 0.25, device: str = "cpu",
+                 imgsz: int = 640) -> None:
         if not model_path:
             raise ValueError("DETECTOR_MODEL_PATH is required for the yolo backend")
+        model_location = Path(model_path).expanduser()
+        if not model_location.exists():
+            raise ValueError("Configured detector model path does not exist")
+        if not 0 <= conf < 1:
+            raise ValueError("Detector confidence threshold must be in [0, 1)")
+        if not device.strip():
+            raise ValueError("Detector device cannot be blank")
+        if imgsz < 32:
+            raise ValueError("Detector image size must be at least 32 pixels")
+        import numpy as np
         from ultralytics import YOLO
 
-        self.model = YOLO(model_path)
+        self.model_path = model_location
+        self.conf = conf
+        self.device = device.strip()
+        self.imgsz = imgsz
+        self.model = YOLO(str(model_location))
+        # Prediction performs Ultralytics' default letterbox resize to imgsz.
+        warmup = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
+        self.model.predict(warmup, conf=conf, device=self.device, imgsz=imgsz, verbose=False)
 
     def detect(self, frame: Any) -> Sequence[dict[str, Any]]:
-        height, width = frame.shape[:2]
-        result = self.model.predict(frame, verbose=False)[0]
+        shape = getattr(frame, "shape", None)
+        if (shape is None or len(shape) != 3 or shape[0] <= 0 or shape[1] <= 0
+                or shape[2] != 3 or str(getattr(frame, "dtype", "")) != "uint8"):
+            raise ValueError("Detector input must be a non-empty uint8 BGR image with three channels")
+        height, width = int(shape[0]), int(shape[1])
+        result = self.model.predict(frame, conf=self.conf, device=self.device,
+                                    imgsz=self.imgsz, verbose=False)[0]
         detections = []
+        dropped = 0
         for box in result.boxes:
             x1, y1, x2, y2 = (float(value) for value in box.xyxy[0].tolist())
             class_id = int(box.cls[0].item())
             names = result.names
+            class_name = names.get(class_id) if isinstance(names, dict) else names[class_id]
+            label = normalize_label(str(class_name))
+            if label is None:
+                dropped += 1
+                continue
             detections.append({
-                "label": str(names[class_id]),
+                "label": label,
                 "confidence": float(box.conf[0].item()),
-                "bbox": {"x1": max(0, min(1, x1 / width)), "y1": max(0, min(1, y1 / height)),
-                         "x2": max(0, min(1, x2 / width)), "y2": max(0, min(1, y2 / height))},
+                "bbox": {"x1": max(0.0, min(1.0, x1 / width)), "y1": max(0.0, min(1.0, y1 / height)),
+                         "x2": max(0.0, min(1.0, x2 / width)), "y2": max(0.0, min(1.0, y2 / height))},
             })
+        if dropped:
+            logger.info("detector_unknown_classes_dropped", extra={"count": dropped})
         return detections
 
 

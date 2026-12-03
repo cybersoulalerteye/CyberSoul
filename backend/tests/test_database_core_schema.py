@@ -1,0 +1,184 @@
+"""Coverage for organisation, user, site, and site-scope schema rules."""
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import CheckConstraint
+from sqlalchemy.exc import IntegrityError
+
+from app.extensions import db
+from app.models import Incident, Organisation, Rule, Site, User, UserSite
+from app.repositories.auth import UserRepository
+from app.services.auth import AuthService
+
+
+def test_email_uniqueness_is_case_insensitive_within_organisation(app) -> None:
+    with app.app_context():
+        db.create_all()
+        first_org = Organisation(name="First")
+        second_org = Organisation(name="Second")
+        db.session.add_all([first_org, second_org])
+        db.session.flush()
+        db.session.add_all([
+            User(
+                org_id=first_org.id,
+                email="operator@example.test",
+                password_hash="hash",
+                role="operator",
+            ),
+            User(
+                org_id=second_org.id,
+                email="operator@example.test",
+                password_hash="hash",
+                role="operator",
+            ),
+        ])
+        db.session.commit()
+        assert all(user.is_active for user in db.session.query(User).all())
+        assert UserRepository(db.session).by_email(" OPERATOR@example.test ") is None
+
+        db.session.add(User(
+            org_id=first_org.id,
+            email="OPERATOR@example.test",
+            password_hash="hash",
+            role="operator",
+        ))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+        db.drop_all()
+
+
+def test_user_role_values_have_a_database_check_constraint(app) -> None:
+    role_checks = [
+        constraint
+        for constraint in User.__table__.constraints
+        if isinstance(constraint, CheckConstraint)
+        and constraint.name == "user_role"
+    ]
+
+    assert len(role_checks) == 1
+    check_sql = str(role_checks[0].sqltext)
+    assert "users.role IN" in check_sql
+    assert User.__table__.c.role.type.enums == ["admin", "manager", "operator", "viewer"]
+
+
+def test_site_names_are_unique_per_organisation(app) -> None:
+    with app.app_context():
+        db.create_all()
+        first_org = Organisation(name="First")
+        second_org = Organisation(name="Second")
+        db.session.add_all([first_org, second_org])
+        db.session.flush()
+        first_site = Site(org_id=first_org.id, name="HQ")
+        second_site = Site(org_id=second_org.id, name="HQ")
+        db.session.add_all([first_site, second_site])
+        db.session.commit()
+        assert first_site.timezone == "Asia/Kolkata"
+        assert second_site.timezone == "Asia/Kolkata"
+
+        db.session.add(Site(org_id=first_org.id, name="HQ"))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+        db.drop_all()
+
+
+@pytest.mark.parametrize("reference_type", ["rule", "incident"])
+def test_assignment_rows_cascade_but_referenced_site_deletion_is_blocked(
+    app, reference_type: str,
+) -> None:
+    with app.app_context():
+        db.create_all()
+        organisation = Organisation(name="Scope test")
+        db.session.add(organisation)
+        db.session.flush()
+        site = Site(org_id=organisation.id, name="HQ")
+        user = User(
+            org_id=organisation.id,
+            email=f"user-{uuid4()}@example.test",
+            password_hash="hash",
+            role="operator",
+        )
+        db.session.add_all([site, user])
+        db.session.flush()
+        db.session.add(UserSite(user_id=user.id, site_id=site.id))
+        if reference_type == "rule":
+            reference = Rule(
+                site_id=site.id,
+                name="Scope rule",
+                event_type="intrusion",
+                priority="high",
+                enabled=True,
+            )
+        else:
+            reference = Incident(
+                site_id=site.id,
+                type="intrusion",
+                priority="high",
+                priority_reason="test",
+                status="new",
+            )
+        db.session.add(reference)
+        db.session.commit()
+
+        db.session.delete(site)
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+        assert db.session.query(Site).filter_by(id=site.id).one()
+        db.session.delete(reference)
+        db.session.commit()
+        second_user = User(
+            org_id=organisation.id,
+            email=f"other-{uuid4()}@example.test",
+            password_hash="hash",
+            role="operator",
+        )
+        db.session.add(second_user)
+        db.session.flush()
+        db.session.add(UserSite(user_id=second_user.id, site_id=site.id))
+        db.session.commit()
+
+        db.session.delete(second_user)
+        db.session.commit()
+        assert db.session.query(UserSite).count() == 1
+
+        third_user = User(
+            org_id=organisation.id,
+            email=f"third-{uuid4()}@example.test",
+            password_hash="hash",
+            role="operator",
+        )
+        db.session.add(third_user)
+        db.session.flush()
+        db.session.add(UserSite(user_id=third_user.id, site_id=site.id))
+        db.session.commit()
+
+        db.session.delete(site)
+        db.session.commit()
+        assert db.session.query(UserSite).count() == 0
+        db.drop_all()
+
+
+def test_public_user_projection_never_includes_password_hash(app) -> None:
+    with app.app_context():
+        db.create_all()
+        organisation = Organisation(name="Projection test")
+        db.session.add(organisation)
+        db.session.flush()
+        user = User(
+            org_id=organisation.id,
+            email="operator@example.test",
+            password_hash="must-not-leak",
+            role="operator",
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        response = AuthService(db.session).public_user(user)
+
+        assert "password_hash" not in response
+        assert "must-not-leak" not in str(response)
+        db.drop_all()

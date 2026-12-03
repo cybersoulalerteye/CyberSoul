@@ -160,6 +160,17 @@ def test_media_from_another_site_returns_forbidden(evidence_app):
     assert response.get_json()["error"]["code"] == "forbidden"
 
 
+def test_site_scoped_incident_route_denies_unassigned_site(evidence_app):
+    user_id, _org_id, _site_id, other_site_id = create_operator(evidence_app)
+    client = evidence_app.test_client()
+    sign_in(client, user_id)
+
+    response = client.get(f"/api/auth/sites/{other_site_id}/incidents")
+
+    assert response.status_code == 403
+    assert response.get_json()["error"]["code"] == "forbidden"
+
+
 def test_evidence_deletion_requires_a_different_admin_approver(evidence_app):
     user_id, _org_id, site_id, _other_site = create_operator(evidence_app)
     with evidence_app.app_context():

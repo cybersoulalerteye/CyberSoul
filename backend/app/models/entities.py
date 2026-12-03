@@ -18,6 +18,9 @@ from sqlalchemy import (
     Text,
     Uuid,
     event,
+    func,
+    true,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,13 +65,20 @@ class User(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     org_id: Mapped[UUID] = mapped_column(ForeignKey("organisations.id"), nullable=False, index=True)
-    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = enum_column("user_role", "admin", "manager", "operator", "viewer")
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_users_role", "role"),
+        Index("uq_users_org_lower_email", "org_id", func.lower(email), unique=True),
     )
 
 
@@ -79,11 +89,16 @@ class Site(Base):
     org_id: Mapped[UUID] = mapped_column(ForeignKey("organisations.id"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     region: Mapped[str | None] = mapped_column(String(200))
-    timezone: Mapped[str] = mapped_column(String(80), nullable=False, default="UTC")
+    timezone: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="Asia/Kolkata",
+        server_default="Asia/Kolkata",
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
     )
+
+    __table_args__ = (UniqueConstraint("org_id", "name", name="uq_sites_org_name"),)
 
 
 class UserSite(Base):
@@ -91,8 +106,12 @@ class UserSite(Base):
 
     __tablename__ = "user_sites"
 
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    site_id: Mapped[UUID] = mapped_column(ForeignKey("sites.id"), primary_key=True, index=True)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    site_id: Mapped[UUID] = mapped_column(
+        ForeignKey("sites.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
 
 

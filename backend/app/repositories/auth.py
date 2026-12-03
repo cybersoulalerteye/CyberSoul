@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import AuditLog, Site, User, UserSite
@@ -14,7 +14,10 @@ class UserRepository(BaseRepository[User]):
         super().__init__(session, User)
 
     def by_email(self, email: str) -> User | None:
-        return self.session.scalar(select(User).where(User.email == email))
+        matches = list(self.session.scalars(
+            select(User).where(func.lower(User.email) == email.strip().lower()).limit(2)
+        ))
+        return matches[0] if len(matches) == 1 else None
 
     def in_org(self, org_id: UUID) -> list[User]:
         return list(self.session.scalars(select(User).where(User.org_id == org_id).order_by(User.email)))

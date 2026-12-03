@@ -1,14 +1,20 @@
-"""Environment-specific backend configuration."""
+"""Environment-based configuration. Secrets are never given defaults."""
 
 import os
 
 
 class BaseConfig:
-    APP_ENV = "development"
-    SECRET_KEY = os.environ.get("SECRET_KEY") or "development-only-change-me"
-    SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", "sqlite:///cybersoul.db")
+    FLASK_ENV = "development"
+    SECRET_KEY = os.environ.get("SECRET_KEY")
+    SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", "sqlite:///alerteye.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    MEDIA_ROOT = os.environ.get("MEDIA_ROOT", "./media")
+    MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "250"))
+    DETECTOR_BACKEND = os.environ.get("DETECTOR_BACKEND", "stub").lower()
+    DETECTOR_MODEL_PATH = os.environ.get("DETECTOR_MODEL_PATH") or None
+    LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+    APP_VERSION = os.environ.get("APP_VERSION", "0.1.0")
 
 
 class DevelopmentConfig(BaseConfig):
@@ -16,22 +22,20 @@ class DevelopmentConfig(BaseConfig):
 
 
 class TestingConfig(BaseConfig):
-    APP_ENV = "testing"
+    FLASK_ENV = "testing"
     TESTING = True
-    SECRET_KEY = "testing-only"
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     SQLALCHEMY_ENGINE_OPTIONS = {}
 
 
 class ProductionConfig(BaseConfig):
-    APP_ENV = "production"
+    FLASK_ENV = "production"
     DEBUG = False
-    SECRET_KEY = os.environ.get("SECRET_KEY")
 
 
 def config_for_environment() -> type[BaseConfig]:
-    """Select a configuration class from APP_ENV, defaulting to development."""
-    environment = os.environ.get("APP_ENV", "development").strip().lower()
+    """Select configuration by FLASK_ENV, defaulting to development."""
+    environment = os.environ.get("FLASK_ENV", "development").strip().lower()
     configs: dict[str, type[BaseConfig]] = {
         "development": DevelopmentConfig,
         "testing": TestingConfig,
@@ -41,5 +45,5 @@ def config_for_environment() -> type[BaseConfig]:
         return configs[environment]
     except KeyError as exc:
         raise RuntimeError(
-            "APP_ENV must be one of: development, testing, production"
+            "FLASK_ENV must be one of: development, testing, production"
         ) from exc

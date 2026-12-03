@@ -1,0 +1,26 @@
+.monitoring-rag-banner { display: flex; align-items: center; gap: 10px; min-height: 46px; margin: 0 0 14px; padding: 10px 13px; border: 1px solid var(--border); border-left-width: 4px; border-radius: var(--radius-md); background: var(--surface); font-size: var(--text-sm); }
+.monitoring-rag-banner--green { border-left-color: #16a34a; }.monitoring-rag-banner--amber { border-left-color: #d97706; }.monitoring-rag-banner--red { border-left-color: #dc2626; }
+.monitoring-rag-mark { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #16a34a; }.monitoring-rag-banner--amber .monitoring-rag-mark { background: #d97706; }.monitoring-rag-banner--red .monitoring-rag-mark { background: #dc2626; }
+.monitoring-live-dot { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
+.monitoring-live-dot i { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; }
+.monitoring-live-dot--live i { animation: monitoring-live-pulse 1.5s ease-in-out infinite; }
+.monitoring-live-dot--reconnecting i,.monitoring-live-dot--polling i { background: #d97706; }.monitoring-live-dot--disconnected i { background: #dc2626; }
+.monitor-updates-paused { color: var(--text-muted); font-size: var(--text-xs); }
+@keyframes monitoring-live-pulse { 50% { opacity: .35; } }
+.monitoring-source-health { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); white-space: nowrap; }
+.monitoring-source-health i { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; }
+.monitoring-source-health--stale { color: #92400e; }.monitoring-source-health--stale i { background: #d97706; }.monitoring-source-health--offline { color: #991b1b; }.monitoring-source-health--offline i { background: #dc2626; }.monitoring-source-health--not_configured { color: var(--text-muted); }.monitoring-source-health--not_configured i { background: #94a3b8; }
+.monitoring-job-badge { display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-xs); white-space: nowrap; }
+.monitoring-job-badge--failed { color: #b91c1c; }.monitoring-job-badge--completed { color: #166534; }.monitoring-job-badge--processing { color: #1d4ed8; }.monitoring-job-badge--queued { color: #92400e; }
+.monitoring-metric { display: grid; align-content: start; gap: 7px; min-width: 0; color: var(--text); text-decoration: none; }
+.monitoring-metric-label { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-xs); }
+.monitoring-metric-label > span { display: inline-flex; cursor: help; }
+.monitoring-metric > strong { font-size: var(--text-xl); font-weight: 600; line-height: 26px; }
+.monitoring-metric > small { color: var(--text-muted); font-size: 10px; line-height: 15px; }
+a.monitoring-metric:hover { border-color: #a3a3a3; }
+.jobs-summary article > .monitoring-metric { gap: 5px; }.jobs-summary .has-failures .monitoring-metric > strong { color: #b91c1c; }
+.monitoring-boundary { margin: 0 0 13px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text-muted); font-size: var(--text-xs); line-height: 18px; }
+.monitoring-quality-note { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.monitoring-quality-note strong { font-size: var(--text-sm); }.monitoring-quality-note p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--text-xs); line-height: 18px; }
+.monitoring-backlog-warning { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #fde68a; border-radius: var(--radius-md); background: #fffbeb; color: #854d0e; font-size: var(--text-sm); }
+@media (prefers-reduced-motion: reduce) { .monitoring-live-dot--live i { animation: none; } }

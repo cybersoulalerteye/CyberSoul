@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Button, DataProvenanceBadge, Skeleton } from "../components/ui";
 import { getMockIncidentStore } from "../data/incidentsMock";
 import { initialMockEvidence } from "../data/evidenceMock";
+import { LiveDot } from "../components/monitoring/MonitoringTrust";
 
 type EventType = "incident.created" | "incident.labeled" | "incident.assigned" | "incident.status_changed" | "job.failed" | "job.completed";
 type FeedEvent = { id: string; type: EventType; timestamp: string; summary: string; link: string; severity?: "high" | "medium" | "low" };
@@ -56,13 +57,13 @@ export function MonitorFeedPage() {
   const jumpToNew = () => { setUnseen(0); setAway(0); atTopRef.current = true; setPaused(false); feedRef.current?.scrollTo({ top: 0, behavior: "smooth" }); };
   const reconnect = () => { setDisconnected(false); setConnecting(true); setLoading(true); setGeneration((n) => n + 1); };
   const tabs: { id: Filter; label: string }[] = [{ id: "all", label: "All" }, { id: "incidents", label: "Incidents" }, { id: "jobs", label: "Jobs" }, { id: "labels", label: "Labels" }];
-  return <main className="monitor-feed-page"><header className="feed-header"><div><div className="monitor-title-row"><h1>Incident Queue Live Feed</h1><DataProvenanceBadge kind="Mock" /></div><p>Chronological incident and processing activity.</p></div><div className="feed-connection"><span className="feed-connection-status"><i className={disconnected ? "is-disconnected" : connecting ? "is-connecting" : "is-polling"} />{disconnected ? "Disconnected" : connecting ? "Connecting..." : "Polling"}</span>{disconnected ? <Button size="sm" variant="secondary" onClick={reconnect}><RefreshCw size={14} />Reconnect</Button> : <span className="feed-poll-note">5s fallback · SSE unavailable</span>}</div></header>
+  return <main className="monitor-feed-page"><header className="feed-header"><div><div className="monitor-title-row"><h1>Incident Queue Live Feed</h1><DataProvenanceBadge kind="Mock" /></div><p>Chronological incident and processing activity.</p></div><div className="feed-connection"><LiveDot status={disconnected ? "disconnected" : connecting ? "reconnecting" : "polling"} /><Button size="sm" variant="ghost" onClick={() => setPaused((value) => !value)}>{paused ? "Resume updates" : "Pause updates"}</Button>{disconnected ? <Button size="sm" variant="secondary" onClick={reconnect}><RefreshCw size={14} />Reconnect</Button> : <span className="feed-poll-note">5s fallback · SSE unavailable</span>}</div></header>
     <div className="feed-boundary">Prototype activity feed. New entries are simulated from mock records; no live event connection is available.</div>
     {disconnected && <div className="feed-disconnected-banner" role="alert">Feed disconnected. Reconnect to resume polling.</div>}{away > 0 && <div className="feed-away-banner" role="status">You were away. {away} events occurred.</div>}
     <div className="feed-filter-chips" role="group" aria-label="Filter feed events">{tabs.map((tab) => <button key={tab.id} type="button" className={filter === tab.id ? "is-active" : ""} aria-pressed={filter === tab.id} onClick={() => setFilter(tab.id)}>{tab.label}</button>)}</div>
     <div className="feed-stream-wrap" onScroll={(e) => { const top = e.currentTarget.scrollTop <= 3; atTopRef.current = top; setPaused(!top); }} ref={feedRef}>
       {unseen > 0 && <button className="feed-new-events-pill" onClick={jumpToNew}><ArrowUp size={14} />{unseen} new events</button>}
-      <div className="feed-stream">{loading ? Array.from({ length: 3 }, (_, index) => <article className="feed-event-skeleton" key={index}><Skeleton width="65px" /><Skeleton width="100%" height="20px" /><Skeleton width="80%" /></article>) : visible.length === 0 ? <div className="feed-empty">Waiting for activity. Events will appear here.</div> : <>
+      <div className="feed-stream" aria-live="polite" aria-relevant="additions">{loading ? Array.from({ length: 3 }, (_, index) => <article className="feed-event-skeleton" key={index}><Skeleton width="65px" /><Skeleton width="100%" height="20px" /><Skeleton width="80%" /></article>) : visible.length === 0 ? <div className="feed-empty">Waiting for activity. Events will appear here.</div> : <>
         {unseen > 0 && visible.slice(0, unseen).length > 0 && <div className="feed-separator"><span>New</span></div>}
         {visible.slice(0, unseen).map((event) => <FeedCard event={event} key={event.id} isNew />)}
         {earlier.length > 0 && <div className="feed-separator"><span>Earlier</span></div>}

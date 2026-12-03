@@ -23,6 +23,7 @@ import "./styles/monitor-heatmap.css";
 import "./styles/monitor-handover.css";
 import "./styles/monitor-system.css";
 import "./styles/monitor-notifications.css";
+import "./styles/monitoring-trust.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

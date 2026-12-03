@@ -23,6 +23,7 @@ import { MonitorPage } from "./pages/MonitorPage";
 import { MonitorSourcesPage } from "./pages/MonitorSourcesPage";
 import { MonitorJobsPage } from "./pages/MonitorJobsPage";
 import { MonitorQualityPage } from "./pages/MonitorQualityPage";
+import { MonitorFeedPage } from "./pages/MonitorFeedPage";
 import {
   Avatar,
   Badge,
@@ -205,6 +206,7 @@ export default function App() {
         <Route path="monitor/sources" element={<MonitorSourcesPage />} />
         <Route path="monitor/jobs" element={<MonitorJobsPage />} />
         <Route path="monitor/quality" element={<MonitorQualityPage />} />
+        <Route path="monitor/feed" element={<MonitorFeedPage />} />
         <Route path="incidents" element={<IncidentsPage />} />
         <Route path="incidents/:id" element={<IncidentDetailPage />} />
         <Route path="evidence/upload" element={<EvidencePage />} />

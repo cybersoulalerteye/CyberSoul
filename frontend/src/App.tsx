@@ -18,6 +18,7 @@ import { SecurityUploadsPage } from "./pages/SecurityUploadsPage";
 import { SecurityTenancyPage } from "./pages/SecurityTenancyPage";
 import { SecurityAuditPage } from "./pages/SecurityAuditPage";
 import { SecurityRecoveryPage } from "./pages/SecurityRecoveryPage";
+import { SecurityIntegrationsPage } from "./pages/SecurityIntegrationsPage";
 import {
   Avatar,
   Badge,
@@ -212,6 +213,7 @@ export default function App() {
         <Route path="security/tenancy" element={<SecurityTenancyPage />} />
         <Route path="security/audit" element={<SecurityAuditPage />} />
         <Route path="security/recovery" element={<SecurityRecoveryPage />} />
+        <Route path="security/integrations" element={<SecurityIntegrationsPage />} />
         <Route path="dev/components" element={<ComponentsPage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>

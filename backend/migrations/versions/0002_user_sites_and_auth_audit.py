@@ -19,16 +19,16 @@ def _create_sqlite_audit_triggers() -> None:
         "CREATE TRIGGER audit_logs_no_update BEFORE UPDATE ON audit_logs "
         "BEGIN SELECT RAISE(ABORT, 'audit_logs is append-only'); END"
     )
+    op.execute(
+        "CREATE TRIGGER audit_logs_no_delete BEFORE DELETE ON audit_logs "
+        "BEGIN SELECT RAISE(ABORT, 'audit_logs is append-only'); END"
+    )
 
 
 def _create_postgres_audit_trigger() -> None:
     op.execute(
         "CREATE TRIGGER audit_logs_immutable BEFORE UPDATE OR DELETE "
         "ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation()"
-    )
-    op.execute(
-        "CREATE TRIGGER audit_logs_no_delete BEFORE DELETE ON audit_logs "
-        "BEGIN SELECT RAISE(ABORT, 'audit_logs is append-only'); END"
     )
 
 

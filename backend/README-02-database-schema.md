@@ -6,10 +6,15 @@
 Define the MVP relational schema. Raw detections remain separate from
 incidents; incidents are the operational unit.
 
+Environment topology and cross-engine conventions are defined in
+[`database/README-01-database-strategy.md`](../database/README-01-database-strategy.md).
+The pilot environment requires PostgreSQL; SQLite is for development and tests.
+
 ## Entities
 
 Organisations, users, sites, video sources, video assets, processing jobs,
-detections, incidents, evidence, incident actions, rules, and audit logs.
+detections, incidents, evidence, incident actions, rules, audit logs, worker
+tasks, worker heartbeats, and reviewed evidence deletion requests.
 
 ## Schema
 
@@ -19,23 +24,32 @@ current ORM mappings. The initial migration is a frozen schema snapshot in
 
 | Table | Fields and constraints |
 | --- | --- |
-| `organisations` | UUID id, name, created_at |
-| `users` | UUID id, org_id FK, globally unique email, password_hash, role (`admin`, `manager`, `operator`, `viewer`), is_active, created_at |
-| `user_sites` | Composite key `(user_id, site_id)`, assigned_at; site assignments for operator/viewer roles |
-| `sites` | UUID id, org_id FK, name, region, timezone, created_at |
-| `video_sources` | UUID id, site_id FK, label, type (`ip_camera`, `nvr`, `vms`, `file`), make_model, protocol (`rtsp`, `onvif`, `vendor_api`, `upload`), status (`planned`, `testing`, `supported`, `unsupported`), notes, created_at |
-| `video_assets` | UUID id, site_id FK, nullable source_id FK, generated filename, nullable private storage_key, sanitized original_name, size_bytes, duration_s, captured_at, status (`queued`, `processing`, `ready`, `failed`), nullable deleted_at, created_at |
-| `processing_jobs` | UUID id, video_asset_id FK, status (`queued`, `processing`, `completed`, `failed`), progress_pct (0–100), error_code, attempts, warnings_json, nullable requester FK, queued_at, started_at, completed_at |
+| `organisations` | UUID id, name, created_at, updated_at |
+| `users` | UUID id, org_id FK, globally unique email, password_hash, role (`admin`, `manager`, `operator`, `viewer`), is_active, created_at, updated_at |
+| `user_sites` | Composite key `(user_id, site_id)`, created_at; site assignments for operator/viewer roles |
+| `sites` | UUID id, org_id FK, name, region, timezone, created_at, updated_at |
+| `video_sources` | UUID id, site_id FK, label, type (`ip_camera`, `nvr`, `vms`, `file`), make_model, protocol (`rtsp`, `onvif`, `vendor_api`, `upload`), status (`planned`, `testing`, `supported`, `unsupported`), notes, created_at, updated_at |
+| `video_assets` | UUID id, site_id FK, nullable source_id FK, generated filename, nullable private storage_key, sanitized original_name, size_bytes, duration_s, captured_at, status (`queued`, `processing`, `ready`, `failed`), nullable deleted_at, created_at, updated_at |
+| `processing_jobs` | UUID id, video_asset_id FK, status (`queued`, `processing`, `completed`, `failed`), progress_pct (0–100), error_code, attempts, warnings_json, nullable requester FK, created_at, updated_at, queued_at, started_at, completed_at |
 | `detections` | UUID id, processing_job_id FK, video_asset_id FK, label, confidence (0–1), bbox_json, frame_ts_s, tracker_id, created_at; index `(video_asset_id, label)` |
 | `incidents` | Short code id, site_id FK, nullable source_id and video_asset_id FKs, type, rule-derived priority (`high`, `medium`, `low`) and priority_reason, status (`new`, `assigned`, `acknowledged`, `investigating`, `escalated`, `resolved`, `closed`), nullable review_label (`genuine`, `false_positive`, `duplicate`, `uncertain`), nullable owner_user_id FK, nullable unique dedupe_key, related_ids_json, created_at, updated_at, closed_at |
 | `evidence` | UUID id, incident_id FK, video_asset_id FK, clip_start_s, clip_end_s, storage_key, created_at |
 | `incident_actions` | UUID id, incident_id FK, user_id FK, action_type, payload_json, created_at |
 | `rules` | UUID id, nullable site_id FK, name, event_type, zone_json, persistence_s, cooldown_s, time_window_json, priority (`high`, `medium`, `low`), enabled, created_at, updated_at |
+| `worker_tasks` | UUID id, task_type, status, details_json, error_code, created_at, updated_at, started_at, completed_at |
+| `evidence_deletion_requests` | UUID id, video_asset_id and requester/reviewer FKs, request/review reasons, status, requested_at, created_at, updated_at, reviewed_at, completed_at |
+| `worker_heartbeats` | Worker-name natural primary key, nullable active_job_id FK, last_seen, created_at, updated_at |
 | `audit_logs` | UUID id, nullable org_id and user_id FKs (anonymous failed sign-in events have neither), action, object_type, object_id, details_json, ip, created_at; indexes `(object_type, object_id)` and `created_at` |
 
 All timestamps use the `UTCDateTime` type: it requires timezone-aware input,
 normalizes writes to UTC, and restores UTC awareness when SQLite returns a naive
 timestamp. Format local time only at the API boundary.
+
+Every mapped table has `created_at`; mutable entities also have `updated_at`.
+Revision `0008_timestamp_conventions` backfills these values from each table's
+original lifecycle timestamp. The public incident identifier remains a short
+string for compatibility and the worker heartbeat identifier remains a worker
+name; see the documented deviations in the database strategy.
 
 ## Constraints and boundaries
 
@@ -68,7 +82,9 @@ Revision `0003_incident_lifecycle` adds incident deduplication and related-ID
 metadata. Revision `0004_private_evidence` adds private media storage keys and
 soft-delete timestamps. Revision `0005_rule_tenancy` scopes rules to
 organisations. Revision `0006_worker_processing` adds job retry state and worker
-heartbeats. For each schema change, generate a revision with
+heartbeats. Revision `0007_operational_hardening` adds recorded worker tasks and
+reviewed evidence deletion requests. Revision `0008_timestamp_conventions` standardizes creation/update timestamps.
+For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.
 

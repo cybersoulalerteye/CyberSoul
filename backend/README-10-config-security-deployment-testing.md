@@ -107,7 +107,7 @@ deletions remain approved for retry by the same reviewer.
 
 ## Pilot deployment
 
-The pilot runs on Linux with Gunicorn behind an Nginx reverse proxy. The sample
+The pilot runs on Linux with PostgreSQL, Gunicorn, and an Nginx reverse proxy. The sample
 proxy configuration is [deploy/nginx.conf](deploy/nginx.conf); replace the
 certificate paths and hostname, validate the TLS configuration, and keep the
 proxy body limit and `MAX_UPLOAD_MB` aligned at 250 MB. Do not expose Gunicorn
@@ -118,7 +118,7 @@ cd backend
 python -m pip install -r requirements.txt
 export FLASK_ENV=pilot
 export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-export DATABASE_URL=sqlite:///alerteye.db
+ # Inject DATABASE_URL=postgresql+psycopg://... from deployment secret management.
 export MEDIA_ROOT=./instance/media
 export TLS_TERMINATED=true  # only after validating the reverse proxy and certificate
 flask --app wsgi db upgrade
@@ -127,19 +127,38 @@ gunicorn --workers 2 --bind 127.0.0.1:8000 wsgi:app
 
 Run the video processor separately with `python -m app.workers`. Run the
 retention scheduler separately with `python -m app.workers.retention`. Use a
-process supervisor to restart either worker on failure. SQLite is the
-single-instance prototype database at `backend/instance/alerteye.db`; do not
-share this SQLite file across multiple app hosts. Logs are JSON lines written
-to stdout. `/api/health` checks database liveness and returns a 503 envelope
-when the database cannot be reached.
+process supervisor to restart either worker on failure. Development and tests
+use SQLite at `backend/instance/alerteye.db`; pilot requires PostgreSQL. Logs
+are JSON lines written to stdout. `/api/health` checks database liveness and
+returns a 503 envelope when the database cannot be reached.
 
-## SQLite backup and restore runbook
+## Backup and restore runbook
 
-Stop application and worker processes before restore. Backups use SQLite's
-consistent online backup API and are integrity-checked before being published.
-Restore validates the backup and writes to a temporary file before replacing
-the destination. Keep backup files private and on storage independent of the
-host where possible.
+### PostgreSQL pilot
+
+Use PostgreSQL client tools, inject connection settings through the secret
+manager/environment, and keep encrypted backups on storage independent of the
+database host. Restore to a new isolated database; do not overwrite the live
+database as a routine test.
+
+```sh
+pg_dump --format=custom --file=backups/alerteye-YYYYMMDD.dump
+pg_restore --list backups/alerteye-YYYYMMDD.dump
+createdb alerteye_restore_test
+pg_restore --exit-on-error --no-owner --dbname=alerteye_restore_test \
+  backups/alerteye-YYYYMMDD.dump
+```
+
+Configure `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD` through
+the secret manager before running the PostgreSQL commands. After restore,
+point a test app at the restored database, apply/check migrations, check
+`/api/health`, and verify representative records and media access.
+
+### Local SQLite development database
+
+The helper below uses SQLite's consistent online backup API, checks integrity,
+and atomically publishes/restores a file. It is not the pilot PostgreSQL backup
+procedure.
 
 ```sh
 cd backend
@@ -150,8 +169,7 @@ python -m scripts.database_backup restore \
   --database instance/alerteye.db --overwrite
 ```
 
-After restore, start the app, check `/api/health`, verify a representative
-record and media access, and record the actual successful test date as
+After a successful restore test, record its actual date as
 `BACKUP_RESTORE_LAST_TEST=YYYY-MM-DD`. This repository does not claim that a
 pilot or production restore has been performed; posture remains `REQUIRED`
 until an operator records and maintains a current test date.
@@ -164,8 +182,9 @@ until an operator records and maintains a current test date.
 - API response contracts are validated with Pydantic DTOs and route tests.
 - Detector evaluation is a separate offline harness and is not an accuracy CI gate.
 - Target: at least 80% coverage for services and routes; this target is not currently certified.
-- CI runs Ruff, mypy on changed operational modules, pytest, migration apply, and
-  Alembic schema-drift checks. Older application modules are not all mypy-clean yet.
+- CI runs Ruff, mypy on changed operational modules, pytest, SQLite migration
+  apply/drift checks, and PostgreSQL 16 migration apply/drift checks. Older
+  application modules are not all mypy-clean yet.
 - CI uses non-production test secrets; do not print injected secrets.
 
 Run checks from `backend/`:

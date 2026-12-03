@@ -52,6 +52,9 @@ class Organisation(Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
 
 class User(Base):
@@ -64,6 +67,9 @@ class User(Base):
     role: Mapped[str] = enum_column("user_role", "admin", "manager", "operator", "viewer")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
 
 class Site(Base):
@@ -75,6 +81,9 @@ class Site(Base):
     region: Mapped[str | None] = mapped_column(String(200))
     timezone: Mapped[str] = mapped_column(String(80), nullable=False, default="UTC")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
 
 class UserSite(Base):
@@ -84,7 +93,7 @@ class UserSite(Base):
 
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     site_id: Mapped[UUID] = mapped_column(ForeignKey("sites.id"), primary_key=True, index=True)
-    assigned_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
 
 
 class VideoSource(Base):
@@ -99,6 +108,9 @@ class VideoSource(Base):
     status: Mapped[str] = enum_column("source_status", "planned", "testing", "supported", "unsupported")
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
 
 class VideoAsset(Base):
@@ -117,6 +129,9 @@ class VideoAsset(Base):
     status: Mapped[str] = enum_column("video_asset_status", "queued", "processing", "ready", "failed")
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
     __table_args__ = (CheckConstraint("size_bytes >= 0", name="ck_video_assets_size_nonnegative"),)
 
@@ -135,6 +150,10 @@ class ProcessingJob(Base):
     queued_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
     __table_args__ = (CheckConstraint("progress_pct >= 0 AND progress_pct <= 100", name="ck_processing_jobs_progress_range"),)
 
@@ -148,6 +167,9 @@ class WorkerTask(Base):
     details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     error_code: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
@@ -165,6 +187,10 @@ class EvidenceDeletionRequest(Base):
     requested_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
 
 class WorkerHeartbeat(Base):
@@ -173,6 +199,10 @@ class WorkerHeartbeat(Base):
     worker_id: Mapped[str] = mapped_column(String(200), primary_key=True)
     last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     active_job_id: Mapped[UUID | None] = mapped_column(ForeignKey("processing_jobs.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
+    )
 
 
 class Detection(Base):

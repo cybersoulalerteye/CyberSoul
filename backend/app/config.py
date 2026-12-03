@@ -121,9 +121,12 @@ def validate_config(config: dict) -> None:
     if not database_uri:
         raise RuntimeError("DATABASE_URL cannot be blank")
     try:
-        make_url(database_uri).get_dialect()
+        database_url = make_url(database_uri)
+        database_url.get_dialect()
     except (ArgumentError, NoSuchModuleError) as exc:
         raise RuntimeError("DATABASE_URL must be a valid SQLAlchemy URL") from exc
+    if environment == "pilot" and database_url.get_backend_name() != "postgresql":
+        raise RuntimeError("DATABASE_URL must use PostgreSQL when FLASK_ENV=pilot")
     if not str(config.get("MEDIA_ROOT", "")).strip():
         raise RuntimeError("MEDIA_ROOT cannot be blank")
     if config.get("DETECTOR_BACKEND") not in {"stub", "yolo"}:

@@ -44,6 +44,9 @@ Backend settings and environment variables are documented in
 [backend/README-01-app-skeleton.md](backend/README-01-app-skeleton.md).
 The database schema and migrations are documented in
 [backend/README-02-database-schema.md](backend/README-02-database-schema.md).
+Database environments and cross-engine conventions are documented in
+[database/README-01-database-strategy.md](database/README-01-database-strategy.md);
+see [CONTRIBUTING.md](CONTRIBUTING.md) for schema contribution rules.
 Authentication, users, and site authorization are documented in
 [backend/README-03-authentication.md](backend/README-03-authentication.md).
 Incident lifecycle and transition rules are documented in

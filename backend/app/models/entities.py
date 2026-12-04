@@ -266,15 +266,18 @@ class Detection(Base):
     processing_job_id: Mapped[UUID] = mapped_column(ForeignKey("processing_jobs.id"), nullable=False, index=True)
     video_asset_id: Mapped[UUID] = mapped_column(ForeignKey("video_assets.id"), nullable=False)
     label: Mapped[str] = mapped_column(String(100), nullable=False)
-    confidence: Mapped[float] = mapped_column(Float, nullable=False)
-    bbox_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
-    frame_ts_s: Mapped[float] = mapped_column(Float, nullable=False)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
+    bbox_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+    frame_ts_s: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
     tracker_id: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
 
     __table_args__ = (
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_detections_confidence_range"),
         CheckConstraint("frame_ts_s >= 0", name="ck_detections_frame_time_nonnegative"),
+        CheckConstraint("label IN ('person', 'vehicle', 'other')", name="ck_detections_label"),
         Index("ix_detections_video_asset_label", "video_asset_id", "label"),
     )
 
@@ -282,28 +285,44 @@ class Detection(Base):
 class Incident(Base):
     __tablename__ = "incidents"
 
-    id: Mapped[str] = mapped_column(String(8), primary_key=True, default=new_incident_code)
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    short_code: Mapped[str] = mapped_column(String(8), nullable=False, default=new_incident_code)
+    org_id: Mapped[UUID] = mapped_column(ForeignKey("organisations.id"), nullable=False)
     site_id: Mapped[UUID] = mapped_column(ForeignKey("sites.id"), nullable=False, index=True)
     source_id: Mapped[UUID | None] = mapped_column(ForeignKey("video_sources.id"), index=True)
     video_asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("video_assets.id"), index=True)
     type: Mapped[str] = mapped_column(String(100), nullable=False)
     priority: Mapped[str] = enum_column("incident_priority", "high", "medium", "low")
     priority_reason: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = enum_column("incident_status", "new", "assigned", "acknowledged", "investigating", "escalated", "resolved", "closed")
+    status: Mapped[str] = enum_column(
+        "incident_status", "new", "assigned", "acknowledged", "investigating", "escalated",
+        "resolved", "closed", default="new", server_default="new",
+    )
     review_label: Mapped[str | None] = enum_column("incident_review_label", "genuine", "false_positive", "duplicate", "uncertain", nullable=True)
     owner_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
-    dedupe_key: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
-    related_ids_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    dedupe_group_key: Mapped[str | None] = mapped_column(String(255))
+    related_incident_ids_json: Mapped[list[str] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=list
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+    __table_args__ = (
+        CheckConstraint("type IN ('restricted_zone_intrusion')", name="ck_incidents_type"),
+        Index("ix_incidents_short_code", "short_code", unique=True),
+        Index("ix_incidents_dedupe_group_key", "dedupe_group_key", unique=True),
+        Index("ix_incidents_org_site_status", "org_id", "site_id", "status"),
+        Index("ix_incidents_status_priority_created", "status", "priority", "created_at"),
+        Index("ix_incidents_review_label", "review_label"),
+    )
 
 
 class Evidence(Base):
     __tablename__ = "evidence"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
+    incident_id: Mapped[UUID] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
     video_asset_id: Mapped[UUID] = mapped_column(ForeignKey("video_assets.id"), nullable=False, index=True)
     clip_start_s: Mapped[float] = mapped_column(Float, nullable=False)
     clip_end_s: Mapped[float] = mapped_column(Float, nullable=False)
@@ -320,7 +339,7 @@ class IncidentAction(Base):
     __tablename__ = "incident_actions"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
+    incident_id: Mapped[UUID] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     action_type: Mapped[str] = mapped_column(String(100), nullable=False)
     payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

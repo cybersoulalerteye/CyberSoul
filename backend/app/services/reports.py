@@ -69,18 +69,18 @@ class ReportService:
         if actor.role in {"admin", "manager"} and site is None:
             return rows
         if actor.role in {"admin", "manager"}:
-            site_incidents = {item.id for item in self.session.scalars(
-                select(Incident.id).where(Incident.site_id.in_(sites)))} if sites else set()
+            site_incidents = set(self.session.scalars(
+                select(Incident.short_code).where(Incident.site_id.in_(sites)))) if sites else set()
         else:
-            site_incidents = {item.id for item in self.session.scalars(
-                select(Incident.id).where(Incident.site_id.in_(sites)))} if sites else set()
+            site_incidents = set(self.session.scalars(
+                select(Incident.short_code).where(Incident.site_id.in_(sites)))) if sites else set()
         assets = {str(item) for item in self.session.scalars(
             select(VideoAsset.id).where(VideoAsset.site_id.in_(sites)))} if sites else set()
         jobs = {str(item) for item in self.session.scalars(
             select(ProcessingJob.id).join(VideoAsset).where(VideoAsset.site_id.in_(sites)))} if sites else set()
         evidence = {str(item) for item in self.session.scalars(
             select(Evidence.id).join(Incident).where(Incident.site_id.in_(sites)))} if sites else set()
-        visible = {"incident": {str(item) for item in site_incidents}, "video_asset": assets,
+        visible = {"incident": site_incidents, "video_asset": assets,
                    "evidence": evidence, "processing_job": jobs}
         return [row for row in rows if row.user_id == actor.id
                 or row.object_id in visible.get(row.object_type, set())]

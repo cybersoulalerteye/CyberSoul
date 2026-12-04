@@ -39,6 +39,7 @@ deliberately no `production` mode until the readiness checklist is green.
 | `WORKER_POLL_SECONDS` | `2` | Video worker queue poll interval |
 | `WORKER_PROGRESS_EVERY` | `10` | Sample count between progress updates |
 | `RETENTION_DAYS` | `30` | Age in days before evidence media is eligible for purge |
+| `DETECTION_RETENTION_DAYS` | `30` | Age in days before raw detection rows are purged; incidents and audit history remain |
 | `RETENTION_PURGE_INTERVAL_SECONDS` | `86400` | Retention worker schedule interval (minimum 60 seconds) |
 | `TLS_TERMINATED` | `false` | Operator attestation that the configured reverse proxy terminates TLS |
 | `BACKUP_RESTORE_LAST_TEST` | Empty | Date `YYYY-MM-DD` of a verified restore test; required status expires after 90 days |
@@ -88,7 +89,9 @@ operator attestation is true.
 ## Retention and reviewed deletion
 
 `RETENTION_DAYS` controls when recorded media becomes eligible for irreversible
-purge. Start the separate retention worker with
+purge. `DETECTION_RETENTION_DAYS` independently controls raw detection-row
+retention (30 days by default); its purge preserves incidents, action history,
+and audit records. Start the separate retention worker with
 `python -m app.workers.retention`; it records every run in `worker_tasks`,
 records each purge in the audit log, skips media with an active processing job
 or an unresolved deletion request, and logs failures. Run at least one

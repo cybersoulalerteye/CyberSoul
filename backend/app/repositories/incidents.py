@@ -44,7 +44,7 @@ class IncidentRepository:
             statement = statement.where(Incident.site_id == site_id)
         if query:
             term = f"%{query.strip()}%"
-            statement = statement.where(or_(Incident.id.ilike(term), Incident.type.ilike(term)))
+            statement = statement.where(or_(Incident.short_code.ilike(term), Incident.type.ilike(term)))
         if created_from:
             statement = statement.where(Incident.created_at >= created_from)
         if created_to:
@@ -58,13 +58,15 @@ class IncidentRepository:
         if not site_ids:
             return None
         return self.session.scalar(select(Incident).where(
-            Incident.id == incident_id, Incident.site_id.in_(site_ids)))
+            Incident.short_code == incident_id, Incident.site_id.in_(site_ids)))
 
-    def get_by_dedupe_key_for_sites(self, dedupe_key: str, site_ids: set[UUID]) -> Incident | None:
+    def get_by_dedupe_group_key_for_sites(
+        self, dedupe_group_key: str, site_ids: set[UUID]
+    ) -> Incident | None:
         if not site_ids:
             return None
         return self.session.scalar(select(Incident).where(
-            Incident.dedupe_key == dedupe_key, Incident.site_id.in_(site_ids)))
+            Incident.dedupe_group_key == dedupe_group_key, Incident.site_id.in_(site_ids)))
 
 
 class DetectionRepository:
@@ -168,7 +170,7 @@ class EvidenceRepository:
             select(Evidence).join(Incident, Evidence.incident_id == Incident.id)
             .where(Evidence.id == evidence_id, Incident.site_id.in_(site_ids)))
 
-    def for_incident(self, incident_id: str, site_ids: set[UUID]) -> list[Evidence]:
+    def for_incident(self, incident_id: UUID, site_ids: set[UUID]) -> list[Evidence]:
         if not site_ids:
             return []
         return list(self.session.scalars(
@@ -182,7 +184,7 @@ class IncidentActionRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def for_incident(self, incident_id: str, site_ids: set[UUID]) -> list[IncidentAction]:
+    def for_incident(self, incident_id: UUID, site_ids: set[UUID]) -> list[IncidentAction]:
         if not site_ids:
             return []
         return list(self.session.scalars(

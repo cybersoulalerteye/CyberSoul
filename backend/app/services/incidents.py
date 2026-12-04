@@ -156,18 +156,19 @@ class IncidentService:
         if rule is None:
             raise ApiError("no_matching_rule", "No enabled priority rule matches this incident type.", 422)
         explanation = PriorityRuleEngine.explain(
-            rule, persistence_s=(max(item.frame_ts_s for item in detections) - min(item.frame_ts_s for item in detections)) if detections else 0,
+            rule, persistence_s=(max(frames) - min(frames)) if detections else 0,
             at=asset.captured_at or datetime.now(timezone.utc), timezone_name=site.timezone,
         )
         priority_reason = priority_reason_override or f"{explanation['priority_reason']} (rule: {rule.name})"
-        dedupe_key = sha256(
+        dedupe_group_key = sha256(
             f"{site_id}:{asset.id}:{incident_type}:{group_basis}:{bucket}".encode("utf-8")
         ).hexdigest()
-        existing = self.incidents.get_by_dedupe_key_for_sites(dedupe_key, site_ids)
+        existing = self.incidents.get_by_dedupe_group_key_for_sites(dedupe_group_key, site_ids)
         if existing is not None:
             return existing, False
 
         incident = Incident(
+            org_id=site.org_id,
             site_id=site_id,
             source_id=source_id,
             video_asset_id=asset.id,
@@ -175,8 +176,8 @@ class IncidentService:
             priority=priority_override or explanation["priority"],
             priority_reason=priority_reason,
             status="new",
-            dedupe_key=dedupe_key,
-            related_ids_json=[],
+            dedupe_group_key=dedupe_group_key,
+            related_incident_ids_json=[],
         )
         self.session.add(incident)
         try:
@@ -201,7 +202,7 @@ class IncidentService:
             self._commit()
         except IntegrityError as exc:
             self.session.rollback()
-            existing = self.incidents.get_by_dedupe_key_for_sites(dedupe_key, site_ids)
+            existing = self.incidents.get_by_dedupe_group_key_for_sites(dedupe_group_key, site_ids)
             if existing is not None:
                 return existing, False
             raise ApiError("incident_conflict", "Incident could not be created.", 409) from exc
@@ -259,12 +260,12 @@ class IncidentService:
             raise ApiError("resolution_requires_label", "A resolved incident must retain a genuine or duplicate label.", 409)
         incident.review_label = review_label
         payload = {"from": previous, "to": review_label,
-                   "related_incident_id": related.id if related else None, "note": note}
+                   "related_incident_id": related.short_code if related else None, "note": note}
         self._action(actor, incident, "labeled", payload)
         if related is not None:
             self._link_related(incident, related)
-            self._action(actor, related, "related_incident_linked", {"incident_id": incident.id})
-            self._audit(actor, related, "incident.related_linked", ip, {"incident_id": incident.id})
+            self._action(actor, related, "related_incident_linked", {"incident_id": incident.short_code})
+            self._audit(actor, related, "incident.related_linked", ip, {"incident_id": incident.short_code})
         self._audit(actor, incident, "incident.labeled", ip, payload)
         self._commit()
         return incident
@@ -317,30 +318,32 @@ class IncidentService:
                 "clip_start_s": item.clip_start_s, "clip_end_s": item.clip_end_s,
                 "created_at": item.created_at.isoformat(),
             } for item in self.evidence.for_incident(incident.id, site_ids)],
-            "actions": [self.serialize_action(item) for item in self.actions.for_incident(incident.id, site_ids)],
-            "related": [{"id": item_id} for item_id in incident.related_ids_json],
+            "actions": [self.serialize_action(item, incident.short_code)
+                        for item in self.actions.for_incident(incident.id, site_ids)],
+            "related": [{"id": item_id} for item_id in (incident.related_incident_ids_json or [])],
         }
 
     @staticmethod
     def serialize(incident: Incident) -> dict:
         return {
-            "id": incident.id, "site_id": str(incident.site_id),
+            "id": incident.short_code, "short_code": incident.short_code,
+            "site_id": str(incident.site_id),
             "source_id": str(incident.source_id) if incident.source_id else None,
             "video_asset_id": str(incident.video_asset_id) if incident.video_asset_id else None,
             "type": incident.type, "priority": incident.priority,
             "priority_reason": incident.priority_reason, "status": incident.status,
             "review_label": incident.review_label,
             "owner_user_id": str(incident.owner_user_id) if incident.owner_user_id else None,
-            "related_ids": list(incident.related_ids_json or []),
+            "related_ids": list(incident.related_incident_ids_json or []),
             "created_at": incident.created_at.isoformat(),
             "updated_at": incident.updated_at.isoformat(),
             "closed_at": incident.closed_at.isoformat() if incident.closed_at else None,
         }
 
     @staticmethod
-    def serialize_action(action: IncidentAction) -> dict:
+    def serialize_action(action: IncidentAction, short_code: str) -> dict:
         return {
-            "id": str(action.id), "incident_id": action.incident_id,
+            "id": str(action.id), "incident_id": short_code,
             "user_id": str(action.user_id), "action_type": action.action_type,
             "payload": action.payload_json, "created_at": action.created_at.isoformat(),
         }
@@ -353,14 +356,16 @@ class IncidentService:
 
     def _audit(self, actor: User, incident: Incident, action: str,
                ip: str | None, details: dict) -> None:
-        self.audit.record(action=action, object_type="incident", object_id=incident.id,
+        self.audit.record(action=action, object_type="incident", object_id=incident.short_code,
                           user_id=actor.id, org_id=actor.org_id, ip=ip, details=details)
 
     def _link_related(self, left: Incident, right: Incident) -> None:
-        if right.id not in left.related_ids_json:
-            left.related_ids_json = [*left.related_ids_json, right.id]
-        if left.id not in right.related_ids_json:
-            right.related_ids_json = [*right.related_ids_json, left.id]
+        left_related = left.related_incident_ids_json or []
+        right_related = right.related_incident_ids_json or []
+        if right.short_code not in left_related:
+            left.related_incident_ids_json = [*left_related, right.short_code]
+        if left.short_code not in right_related:
+            right.related_incident_ids_json = [*right_related, left.short_code]
 
     @staticmethod
     def _require_operator(actor: User) -> None:

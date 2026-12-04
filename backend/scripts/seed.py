@@ -42,7 +42,8 @@ def seed() -> bool:
         db.session.flush()
 
         incident = Incident(
-            id=SAMPLE_INCIDENT_ID,
+            short_code=SAMPLE_INCIDENT_ID,
+            org_id=organisation.id,
             site_id=site.id,
             source_id=source.id,
             type="restricted_zone_intrusion",
@@ -55,7 +56,7 @@ def seed() -> bool:
 
         print(
             "Loaded SAMPLE data: sample organisation, site, planned file source, "
-            f"and incident {incident.id}."
+            f"and incident {incident.short_code}."
         )
         return True
 

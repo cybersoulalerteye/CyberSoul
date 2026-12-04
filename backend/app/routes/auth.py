@@ -196,5 +196,5 @@ def scoped_incidents(site_id: UUID):
     """Return incidents only from a site the current user may access."""
     incidents = IncidentRepository(db.session).list_for_sites(g.allowed_site_ids)
     rows = [incident for incident in incidents if incident.site_id == site_id]
-    return jsonify({"incidents": [{"id": row.id, "site_id": str(row.site_id),
+    return jsonify({"incidents": [{"id": row.short_code, "site_id": str(row.site_id),
         "type": row.type, "priority": row.priority, "status": row.status} for row in rows]})

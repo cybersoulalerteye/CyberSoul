@@ -39,7 +39,7 @@ class RuleEvaluationService:
             .order_by(Detection.frame_ts_s)
         ))
         sample = [{"id": str(row.id), "label": row.label, "tracker_id": row.tracker_id,
-                   "frame_ts_s": row.frame_ts_s, "bbox_json": row.bbox_json}
+                   "frame_ts_s": float(row.frame_ts_s), "bbox_json": row.bbox_json}
                   for row in rows]
         candidates = evaluate_detections(rule, sample, at=asset.captured_at,
                                         timezone_name=site.timezone)
@@ -51,11 +51,11 @@ class RuleEvaluationService:
             bucket = int(candidate.start_s // 30)
             if int(candidate.end_s // 30) != bucket:
                 selected = [row for row in rows if row.id in set(detection_ids)
-                            and int(row.frame_ts_s // 30) == bucket]
+                            and int(float(row.frame_ts_s) // 30) == bucket]
                 detection_ids = [row.id for row in selected]
                 if not detection_ids:
                     continue
-            selected_times = [row.frame_ts_s for row in rows if row.id in set(detection_ids)]
+            selected_times = [float(row.frame_ts_s) for row in rows if row.id in set(detection_ids)]
             clip_start, clip_end = min(selected_times), max(selected_times)
             incident, created = incidents.create(
                 actor, allowed_site_ids, site_id=asset.site_id, source_id=asset.source_id,
@@ -67,7 +67,7 @@ class RuleEvaluationService:
                 dedupe_identity=candidate.tracker_id,
                 system_generated=True,
             )
-            results.append({"incident_id": incident.id, "created": created,
+            results.append({"incident_id": incident.short_code, "created": created,
                             "track_id": candidate.tracker_id,
                             "priority": candidate.priority,
                             "priority_reason": candidate.priority_reason})

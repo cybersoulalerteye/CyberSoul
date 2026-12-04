@@ -27,9 +27,9 @@ and associates untracked boxes with IoU/time matching. It emits at most one
 candidate per qualifying track within the configured cooldown grouping window
 (with a 30-second minimum matching the incident dedupe window). Candidates below
 the configured persistence threshold are omitted. The preview route accepts
-normalized `bbox` objects (`x1,y1,x2,y2`, `left,top,width,height`, or
-`center_x,center_y`) and returns the same candidate explanations without
-creating incidents.
+normalized `bbox` objects (`x,y,w,h`, `x1,y1,x2,y2`,
+`left,top,width,height`, or `center_x,center_y`) and returns the same candidate
+explanations without creating incidents. Persisted detections use `x,y,w,h`.
 
 The incident lifecycle service uses the selected enabled rule and records a
 human-readable `priority_reason`. Priority uses rule configuration, restricted

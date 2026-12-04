@@ -38,15 +38,7 @@ class CreateIncidentRequest(BaseModel):
     detection_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=100)
     clip_start_s: float | None = Field(default=None, ge=0)
     clip_end_s: float | None = Field(default=None, ge=0)
-    type: str = Field(min_length=1, max_length=100)
-
-    @field_validator("type")
-    @classmethod
-    def type_is_trimmed(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Type cannot be blank.")
-        return value
+    type: Literal["restricted_zone_intrusion"]
 
     @model_validator(mode="after")
     def evidence_source_is_valid(self):

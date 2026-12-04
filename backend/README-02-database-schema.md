@@ -33,8 +33,8 @@ current ORM mappings. The initial migration is a frozen schema snapshot in
 | `processing_jobs` | UUID id, video_asset_id FK, status (`queued`, `processing`, `completed`, `failed`; default `queued`), progress_pct (0–100; default 0), error_code, attempts, nullable warnings_json (JSON/JSONB), nullable requester FK, created_at, updated_at, queued_at, started_at, completed_at; indexes `status`, `video_asset_id`, `queued_at` |
 | `detections` | UUID id, processing_job_id FK, video_asset_id FK, label CHECK (`person`, `vehicle`, `other`), nullable confidence (numeric 0–1; context only), normalized bbox_json (`x`, `y`, `w`, `h`), numeric frame_ts_s, tracker_id, created_at; indexes `(video_asset_id, label)` and `processing_job_id` |
 | `incidents` | UUID id, unique short_code, org_id/site_id FKs, nullable source_id and video_asset_id FKs, type CHECK (`restricted_zone_intrusion`), rule-derived priority (`high`, `medium`, `low`) and required priority_reason, status (`new`, `assigned`, `acknowledged`, `investigating`, `escalated`, `resolved`, `closed`; default `new`), nullable review_label (`genuine`, `false_positive`, `duplicate`, `uncertain`), nullable owner_user_id FK, nullable unique dedupe_group_key, nullable related_incident_ids_json (JSON/JSONB), created_at, updated_at, closed_at |
-| `evidence` | UUID id, incident_id FK, video_asset_id FK, clip_start_s, clip_end_s, storage_key, created_at |
-| `incident_actions` | UUID id, incident_id FK, user_id FK, action_type, payload_json, created_at |
+| `evidence` | UUID id, incident_id FK (`ON DELETE CASCADE`), video_asset_id FK, numeric clip_start_s/clip_end_s (`clip_end_s > clip_start_s`), opaque storage_key, created_at |
+| `incident_actions` | Auto-incrementing 64-bit id (SQLite integer variant), incident_id FK, nullable user_id FK, constrained action_type, nullable from_value/to_value and payload_json, created_at; indexes `(incident_id, created_at)`, `action_type`, `user_id`; append-only |
 | `rules` | UUID id, nullable site_id FK, name, event_type, zone_json, persistence_s, cooldown_s, time_window_json, priority (`high`, `medium`, `low`), enabled, created_at, updated_at |
 | `worker_tasks` | UUID id, task_type, status, details_json, error_code, created_at, updated_at, started_at, completed_at |
 | `evidence_deletion_requests` | UUID id, video_asset_id and requester/reviewer FKs, request/review reasons, status, requested_at, created_at, updated_at, reviewed_at, completed_at |
@@ -55,8 +55,9 @@ Worker heartbeats retain a worker-name natural key.
 
 - Enum values use portable string check constraints for SQLite and PostgreSQL.
 - Detection labels, optional confidence range, non-negative frame time, upload
-  size, job progress, and clip time ranges have database checks. Confidence is
-  not used for priority.
+  size, job progress, and strictly positive evidence clip ranges have database
+  checks. Clip bounds are also validated against asset duration in the service.
+  Confidence is not used for priority.
 - Video source, asset, and processing-job statuses have portable CHECK
   constraints. A source defaults to `planned`; `supported` should only be set
   after a recorded test. There is no `live` source or asset status.
@@ -96,6 +97,14 @@ Worker heartbeats retain a worker-name natural key.
   blocked, and the initial migration adds SQLite/PostgreSQL triggers that reject
   row updates and deletes. Production roles should also be denied those grants;
   database owners can alter triggers and are not an application runtime role.
+- `incident_actions` is an append-only per-incident timeline, separate from the
+  org-wide `audit_logs`. It stores changes in `from_value`/`to_value`, optional
+  payload, actor (nullable for system actions), and timestamp. ORM guards and
+  SQLite/PostgreSQL triggers reject updates/deletes. Incident detail/timeline
+  views and incident CSV exports append actions and matching audit events.
+- Action payloads must not contain media paths, storage secrets, or public URLs.
+  Evidence rows store opaque storage keys, are not directly deletable through
+  the API, and cascade only if an incident is physically deleted.
 - Repositories use portable SQLAlchemy expressions; do not add SQLite-only SQL.
 - Raw detections are stored independently of incident records.
 
@@ -126,6 +135,9 @@ Revision `0011_incident_detection_schema` migrates incident primary keys to
 UUIDs while preserving short codes and dependent evidence/action references,
 backfills organisation ownership, enforces incident and detection checks,
 adds the requested query indexes, and upgrades detection numeric/JSON types.
+Revision `0012_evidence_action_history` enforces positive numeric evidence
+ranges and cascade deletion for evidence, then upgrades incident actions to
+append-only, constrained history with from/to values and view/export events.
 For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.

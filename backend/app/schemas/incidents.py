@@ -1,10 +1,51 @@
 """Request validation for the incident lifecycle API."""
 
 from datetime import datetime
+from html.parser import HTMLParser
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator, field_validator
+
+
+class _MarkupDetector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.found_markup = False
+
+    def handle_starttag(
+        self, _tag: str, _attrs: list[tuple[str, str | None]]
+    ) -> None:
+        self.found_markup = True
+
+    def handle_endtag(self, _tag: str) -> None:
+        self.found_markup = True
+
+    def handle_startendtag(
+        self, _tag: str, _attrs: list[tuple[str, str | None]]
+    ) -> None:
+        self.found_markup = True
+
+    def handle_comment(self, _data: str) -> None:
+        self.found_markup = True
+
+    def handle_decl(self, _decl: str) -> None:
+        self.found_markup = True
+
+    def handle_pi(self, _data: str) -> None:
+        self.found_markup = True
+
+    def unknown_decl(self, _data: str) -> None:
+        self.found_markup = True
+
+
+def _require_plain_text(value: str) -> str:
+    detector = _MarkupDetector()
+    detector.feed(value)
+    detector.close()
+    if detector.found_markup:
+        raise ValueError("HTML markup is not allowed.")
+    return value
 
 
 class IncidentSearch(BaseModel):
@@ -47,8 +88,8 @@ class CreateIncidentRequest(BaseModel):
                 raise ValueError("Provide either detection_ids or an evidence clip.")
         elif self.video_asset_id is None or self.clip_start_s is None or self.clip_end_s is None:
             raise ValueError("Provide detection_ids or video_asset_id with clip bounds.")
-        if self.clip_start_s is not None and self.clip_end_s is not None and self.clip_end_s < self.clip_start_s:
-            raise ValueError("clip_end_s must be at or after clip_start_s.")
+        if self.clip_start_s is not None and self.clip_end_s is not None and self.clip_end_s <= self.clip_start_s:
+            raise ValueError("clip_end_s must be after clip_start_s.")
         return self
 
 
@@ -64,7 +105,7 @@ class StatusRequest(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("Note cannot be blank.")
-        return value
+        return _require_plain_text(value)
 
 
 class LabelRequest(BaseModel):
@@ -80,7 +121,7 @@ class LabelRequest(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("Note cannot be blank.")
-        return value
+        return _require_plain_text(value)
 
 
 class AssignRequest(BaseModel):
@@ -96,7 +137,7 @@ class NoteRequest(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("Note cannot be blank.")
-        return value
+        return _require_plain_text(value)
 
 
 class EscalateRequest(BaseModel):
@@ -108,4 +149,4 @@ class EscalateRequest(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("Reason cannot be blank.")
-        return value
+        return _require_plain_text(value)

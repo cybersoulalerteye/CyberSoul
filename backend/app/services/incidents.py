@@ -62,11 +62,45 @@ class IncidentService:
         return self.incidents.search(site_ids, site_id=requested_site,
                                      created_from=created_from, created_to=created_to, **filters)
 
-    def record_export(self, actor: User, *, object_type: str, object_id: str,
-                      ip: str | None, count: int) -> None:
-        self.audit.record(action="incident.exported", object_type=object_type,
-                          object_id=object_id, user_id=actor.id, org_id=actor.org_id,
-                          ip=ip, details={"format": "csv", "count": count})
+    def record_view(self, actor: User, incident: Incident, ip: str | None) -> None:
+        self._action(
+            actor, incident, "viewed", {"source": "incident_detail"},
+            to_value="viewed",
+        )
+        self.audit.record(
+            action="view", object_type="incident", object_id=incident.short_code,
+            user_id=actor.id, org_id=actor.org_id, ip=ip,
+            details={"source": "incident_detail"},
+        )
+        self._commit()
+
+    def record_export(
+        self,
+        actor: User,
+        incidents: list[Incident],
+        *,
+        object_type: str,
+        object_id: str,
+        ip: str | None,
+        count: int,
+    ) -> None:
+        for incident in incidents:
+            self._action(
+                actor, incident, "exported", {"format": "csv"},
+                to_value="exported",
+            )
+            self.audit.record(
+                action="export", object_type="incident",
+                object_id=incident.short_code, user_id=actor.id,
+                org_id=actor.org_id, ip=ip,
+                details={"format": "csv", "count": 1},
+            )
+        if object_type != "incident" or not incidents:
+            self.audit.record(
+                action="export", object_type=object_type, object_id=object_id,
+                user_id=actor.id, org_id=actor.org_id, ip=ip,
+                details={"format": "csv", "count": count},
+            )
         self._commit()
 
     def get_incident(self, incident_id: str, site_ids: set[UUID]) -> Incident:
@@ -143,7 +177,14 @@ class IncidentService:
             raise ApiError("invalid_evidence", "Recorded evidence does not belong to this site.", 422)
         if asset.status != "ready":
             raise ApiError("invalid_evidence", "Recorded evidence is not ready for review.", 422)
-        if clip_start_s is None or clip_end_s is None or clip_start_s < 0 or clip_end_s < clip_start_s:
+        if detections and clip_start_s is not None and clip_end_s == clip_start_s:
+            clip_end_s = (
+                min(clip_start_s + 0.001, float(asset.duration_s))
+                if asset.duration_s is not None
+                else clip_start_s + 0.001
+            )
+        if (clip_start_s is None or clip_end_s is None or clip_start_s < 0
+                or clip_end_s <= clip_start_s):
             raise ApiError("invalid_evidence", "Evidence clip bounds are invalid.", 422)
         if asset.duration_s is not None and clip_end_s > float(asset.duration_s):
             raise ApiError("invalid_evidence", "Evidence clip exceeds the recorded asset duration.", 422)
@@ -195,7 +236,7 @@ class IncidentService:
                 "detection_ids": [str(item.id) for item in detections],
                 "rule_id": str(rule.id),
                 "priority_reason": priority_reason,
-            })
+            }, to_value="new")
             self._audit(actor, incident, "incident.created", ip, {
                 "status": "new", "priority": incident.priority, "rule_id": str(rule.id)
             })
@@ -229,7 +270,16 @@ class IncidentService:
         incident.status = status
         if status == "closed":
             incident.closed_at = datetime.now(timezone.utc)
-        self._action(actor, incident, "status_changed", {"from": previous, "to": status, "note": note})
+        action_type = {
+            "acknowledged": "acknowledged",
+            "escalated": "escalated",
+            "resolved": "resolved",
+        }.get(status, "status_changed")
+        self._action(
+            actor, incident, action_type,
+            {"from": previous, "to": status, "note": note},
+            from_value=previous, to_value=status,
+        )
         self._audit(actor, incident, "incident.status_changed", ip, {"from": previous, "to": status})
         if status == "escalated":
             self._audit(actor, incident, "incident.escalated", ip, {"reason": note or ""})
@@ -261,11 +311,12 @@ class IncidentService:
         incident.review_label = review_label
         payload = {"from": previous, "to": review_label,
                    "related_incident_id": related.short_code if related else None, "note": note}
-        self._action(actor, incident, "labeled", payload)
+        self._action(
+            actor, incident, "labeled", payload,
+            from_value=previous, to_value=review_label,
+        )
         if related is not None:
             self._link_related(incident, related)
-            self._action(actor, related, "related_incident_linked", {"incident_id": incident.short_code})
-            self._audit(actor, related, "incident.related_linked", ip, {"incident_id": incident.short_code})
         self._audit(actor, incident, "incident.labeled", ip, payload)
         self._commit()
         return incident
@@ -291,7 +342,11 @@ class IncidentService:
         incident.owner_user_id = owner.id
         previous = incident.status
         incident.status = "assigned"
-        self._action(actor, incident, "assigned", {"owner_user_id": str(owner.id), "from": previous})
+        self._action(
+            actor, incident, "assigned",
+            {"owner_user_id": str(owner.id), "from": previous, "to": "assigned"},
+            from_value=previous, to_value="assigned",
+        )
         self._audit(actor, incident, "incident.assigned", ip, {
             "owner_user_id": str(owner.id), "from": previous, "to": "assigned"
         })
@@ -315,7 +370,8 @@ class IncidentService:
             "incident": self.serialize(incident),
             "evidence": [{
                 "id": str(item.id), "video_asset_id": str(item.video_asset_id),
-                "clip_start_s": item.clip_start_s, "clip_end_s": item.clip_end_s,
+                    "clip_start_s": float(item.clip_start_s),
+                    "clip_end_s": float(item.clip_end_s),
                 "created_at": item.created_at.isoformat(),
             } for item in self.evidence.for_incident(incident.id, site_ids)],
             "actions": [self.serialize_action(item, incident.short_code)
@@ -344,13 +400,27 @@ class IncidentService:
     def serialize_action(action: IncidentAction, short_code: str) -> dict:
         return {
             "id": str(action.id), "incident_id": short_code,
-            "user_id": str(action.user_id), "action_type": action.action_type,
+            "user_id": str(action.user_id) if action.user_id else None,
+            "action_type": action.action_type,
+            "from_value": action.from_value, "to_value": action.to_value,
             "payload": action.payload_json, "created_at": action.created_at.isoformat(),
         }
 
-    def _action(self, actor: User, incident: Incident, action_type: str, payload: dict) -> IncidentAction:
-        action = IncidentAction(incident_id=incident.id, user_id=actor.id,
-                                action_type=action_type, payload_json=payload)
+    def _action(
+        self,
+        actor: User,
+        incident: Incident,
+        action_type: str,
+        payload: dict | None = None,
+        *,
+        from_value: str | None = None,
+        to_value: str | None = None,
+    ) -> IncidentAction:
+        action = IncidentAction(
+            incident_id=incident.id, user_id=actor.id,
+            action_type=action_type, from_value=from_value, to_value=to_value,
+            payload_json=payload,
+        )
         self.session.add(action)
         return action
 
@@ -361,11 +431,8 @@ class IncidentService:
 
     def _link_related(self, left: Incident, right: Incident) -> None:
         left_related = left.related_incident_ids_json or []
-        right_related = right.related_incident_ids_json or []
         if right.short_code not in left_related:
             left.related_incident_ids_json = [*left_related, right.short_code]
-        if left.short_code not in right_related:
-            right.related_incident_ids_json = [*right_related, left.short_code]
 
     @staticmethod
     def _require_operator(actor: User) -> None:

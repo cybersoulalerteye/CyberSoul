@@ -322,29 +322,49 @@ class Evidence(Base):
     __tablename__ = "evidence"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    incident_id: Mapped[UUID] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
+    incident_id: Mapped[UUID] = mapped_column(
+        ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     video_asset_id: Mapped[UUID] = mapped_column(ForeignKey("video_assets.id"), nullable=False, index=True)
-    clip_start_s: Mapped[float] = mapped_column(Float, nullable=False)
-    clip_end_s: Mapped[float] = mapped_column(Float, nullable=False)
+    clip_start_s: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
+    clip_end_s: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
     storage_key: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
 
     __table_args__ = (
         CheckConstraint("clip_start_s >= 0", name="ck_evidence_clip_start_nonnegative"),
-        CheckConstraint("clip_end_s >= clip_start_s", name="ck_evidence_clip_range"),
+        CheckConstraint("clip_end_s > clip_start_s", name="ck_evidence_clip_range"),
     )
 
 
 class IncidentAction(Base):
     __tablename__ = "incident_actions"
 
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    incident_id: Mapped[UUID] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    incident_id: Mapped[UUID] = mapped_column(ForeignKey("incidents.id"), nullable=False)
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     action_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    from_value: Mapped[str | None] = mapped_column(Text)
+    to_value: Mapped[str | None] = mapped_column(Text)
+    payload_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
 
+    __table_args__ = (
+        CheckConstraint(
+            "action_type IN ('created', 'status_changed', 'labeled', 'assigned', "
+            "'acknowledged', 'escalated', 'noted', 'resolved', 'exported', 'viewed')",
+            name="ck_incident_actions_action_type",
+        ),
+        Index("ix_incident_actions_incident_created", "incident_id", "created_at"),
+        Index("ix_incident_actions_action_type", "action_type"),
+        Index("ix_incident_actions_user_id", "user_id"),
+    )
 
 class Rule(Base):
     __tablename__ = "rules"
@@ -388,3 +408,9 @@ class AuditLog(Base):
 def prevent_audit_log_mutation(*_args: Any) -> None:
     """CURRENT: block audit row edits/deletes through the SQLAlchemy ORM."""
     raise RuntimeError("audit_logs is append-only")
+
+
+@event.listens_for(IncidentAction, "before_update")
+@event.listens_for(IncidentAction, "before_delete")
+def prevent_incident_action_mutation(*_args: Any) -> None:
+    raise RuntimeError("incident_actions is append-only")

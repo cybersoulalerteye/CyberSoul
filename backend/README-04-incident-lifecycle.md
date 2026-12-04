@@ -57,10 +57,10 @@ do not satisfy the resolution rule.
 
 Labels are `genuine`, `false_positive`, `duplicate`, and `uncertain`. They are
 operator judgments, not model accuracy. Each label is written to the incident
-and to an immutable `incident_actions` timeline entry with actor and timestamp.
-A duplicate label requires a related incident from the same site; both
-incidents store each other's short codes in
-`related_incident_ids_json`, and both changes are audited.
+and to an immutable `incident_actions` timeline entry with actor, timestamp,
+and from/to values. A duplicate label requires a related incident from the same
+site; the duplicate incident stores the related incident's short code in
+`related_incident_ids_json`. The related incident is not mutated.
 
 Detection groups must use one asset, share one tracker (or one untracked label),
 and fit within the same 30-second frame-time bucket. The current schema has no
@@ -82,11 +82,17 @@ history.
 
 ## Audit and data handling
 
-Every create, transition, label, assignment, note, escalation, and CSV export
-adds an `audit_logs` row with actor, event, IP when supplied, and relevant
-before/after details. `incident_actions` provides the per-incident timeline.
-Notes are validated as plain text and returned as JSON; clients must not render
-them as HTML. CSV string cells are escaped against spreadsheet formula input.
+Every create, transition, label, assignment, note, escalation, incident detail
+or timeline view, and CSV export adds an `audit_logs` row with actor, event, IP
+when supplied, and relevant details. Incident views and exports also append
+`viewed`/`exported` entries to `incident_actions`. That table is append-only at
+the ORM and database levels; it stores action type, from/to values, optional
+payload, optional user (null for system actions), and timestamp. Payloads must
+not contain storage paths, secrets, or public media URLs. The org-wide
+`audit_logs` records security-relevant events; `incident_actions` is the
+incident-scoped operational timeline. Notes and status reasons reject HTML
+markup and are returned as plain text in JSON; clients must not render them as
+HTML. CSV string cells are escaped against spreadsheet formula input.
 
 ## Errors
 

@@ -64,6 +64,12 @@ retention worker permanently removes expired media; reviewed deletion also
 requires a different administrator from the requester. Metadata and audit
 history remain after irreversible media deletion.
 
+Incident evidence stores a positive clip interval (`clip_end_s >
+clip_start_s`) that is also checked against the asset duration when known.
+Evidence rows are linked to an incident with cascade behavior at the database
+level; there is no direct evidence-delete API, and incident deletion is not an
+operational workflow.
+
 An explicit retry of a failed job creates a new queued job row for the same
 asset and preserves the failed job's status, attempts, and error history.
 Automatic worker attempts are tracked on the current job's `attempts` field.
@@ -79,6 +85,12 @@ Successful media and thumbnail requests add a `footage_view` audit event with
 the actor, asset ID, media kind, timestamp, and request IP when available. Upload
 and soft-delete operations are audited too. No unauthenticated or cacheable
 media route is mounted.
+
+Incident detail and timeline reads append a `viewed` incident action and a
+corresponding org-wide audit event. Incident and report CSV exports append an
+`exported` action for each included incident and corresponding audit events.
+These action rows are append-only and preserve the incident-scoped history
+separately from the org-wide audit log.
 
 ## Errors
 

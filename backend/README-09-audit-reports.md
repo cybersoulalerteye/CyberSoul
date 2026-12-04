@@ -37,7 +37,16 @@ Values are null when the current schema does not provide enough observations.
 - `GET /api/reports/funnel`: current counts and median elapsed seconds for
   New → Assigned → Acknowledged → Investigating → Escalated → Resolved → Closed.
 - `GET /api/reports/export.csv`: incident rows for the requested date/site
-  filters, stable CSV columns, with the export recorded in the audit log.
+  filters, stable CSV columns, with per-incident `exported` timeline actions
+  and org-wide audit events recorded.
+
+Incident detail and action-timeline reads append a `viewed` action to that
+incident's immutable timeline and a corresponding org-wide `view` audit event.
+Each incident included in an incident CSV export receives an `exported`
+timeline action; the audit log also records the per-incident export and the
+filtered export request. The two logs have distinct scope: `incident_actions`
+is the operational history for one incident, while `audit_logs` is the
+organisation-wide security and accountability record.
 
 The schema does not record evidence retrieval completion durations, so
 `evidence_retrieval_median_s` is returned as null with

@@ -10,6 +10,7 @@ from ..models import Site
 from ..repositories.auth import SiteRepository, UserRepository
 from ..schemas.reports import AuditFilters, ReportFilters
 from ..services.authorization import AuthorizationService
+from ..services.incidents import IncidentService
 from ..services.reports import AUDIT_ACTIONS, PAGE_SIZE, ReportService
 from .auth import require_role
 from .validation import validate_request
@@ -116,7 +117,10 @@ def report_export():
              item.created_at.isoformat(), item.updated_at.isoformat()] for item in incidents]
     body = service.csv_bytes(["id", "site", "type", "priority", "status", "review_label",
                               "owner_user_id", "created_at_utc", "updated_at_utc"], rows)
-    service.record_export(g.current_user, request.remote_addr, object_type="incident_export",
-                          object_id=str(filters.site or "filtered"), count=len(incidents))
+    IncidentService(db.session).record_export(
+        g.current_user, incidents, object_type="incident_export",
+        object_id=str(filters.site or "filtered"), ip=request.remote_addr,
+        count=len(incidents),
+    )
     return Response(body, mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="incidents.csv"'})

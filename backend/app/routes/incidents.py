@@ -88,6 +88,7 @@ def get_incident(incident_id: str):
     service = _service()
     site_ids = _allowed_sites()
     incident = service.get_incident(incident_id, site_ids)
+    service.record_view(_actor(), incident, _ip())
     return jsonify(service.detail(incident, site_ids))
 
 
@@ -163,6 +164,7 @@ def incident_actions(incident_id: str):
     service = _service()
     site_ids = _allowed_sites()
     incident = service.get_incident(incident_id, site_ids)
+    service.record_view(_actor(), incident, _ip())
     return jsonify({"actions": [
         service.serialize_action(action, incident.short_code)
         for action in service.actions.for_incident(incident.id, site_ids)
@@ -184,8 +186,10 @@ def export_incident(incident_id: str):
         incident.priority_reason, incident.status, incident.review_label,
         incident.owner_user_id, incident.created_at.isoformat(), incident.updated_at.isoformat(),
     )])
-    service.record_export(_actor(), object_type="incident", object_id=incident.short_code,
-                          ip=_ip(), count=1)
+    service.record_export(
+        _actor(), [incident], object_type="incident",
+        object_id=incident.short_code, ip=_ip(), count=1,
+    )
     return Response(output.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="incident-{incident.short_code}.csv"'})
 
@@ -206,7 +210,9 @@ def export_incidents():
             incident.created_at.isoformat(), incident.updated_at.isoformat(),
         )])
     actor = _actor()
-    _service().record_export(actor, object_type="incident_export", object_id="filtered",
-                             ip=_ip(), count=len(incidents))
+    _service().record_export(
+        actor, incidents, object_type="incident_export",
+        object_id="filtered", ip=_ip(), count=len(incidents),
+    )
     return Response(output.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="incidents.csv"'})

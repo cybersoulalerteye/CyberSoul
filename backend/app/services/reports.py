@@ -166,8 +166,10 @@ class ReportService:
             IncidentAction.incident_id.in_([item.id for item in incidents])))) if incidents else []
         transitions: dict[tuple[str, str], list[datetime]] = {}
         for action in actions:
-            target = action.payload_json.get("to") if isinstance(action.payload_json, dict) else None
-            if action.action_type == "assigned":
+            target = action.to_value
+            if target is None and isinstance(action.payload_json, dict):
+                target = action.payload_json.get("to")
+            if action.action_type == "assigned" and target is None:
                 target = "assigned"
             if target:
                 transitions.setdefault((action.incident_id, target), []).append(action.created_at)

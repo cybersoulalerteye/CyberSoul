@@ -13,6 +13,7 @@ from app.models import (
     Detection,
     EvidenceDeletionRequest,
     Incident,
+    IncidentAction,
     Organisation,
     ProcessingJob,
     Site,
@@ -233,7 +234,7 @@ def test_evidence_deletion_requires_a_different_admin_approver(evidence_app):
     assert self_approval.get_json()["error"]["code"] == "separation_of_duties_required"
 
 
-def test_retention_purge_is_recorded_and_removes_expired_media(evidence_app):
+def test_retention_worker_purges_detections_and_reports_media_candidates(evidence_app):
     _user_id, org_id, site_id, _other_site = create_operator(evidence_app)
     asset_id = uuid4()
     with evidence_app.app_context():
@@ -270,22 +271,45 @@ def test_retention_purge_is_recorded_and_removes_expired_media(evidence_app):
             priority="medium", priority_reason="Operator review required.",
         )
         db.session.add_all([detection, incident])
+        db.session.flush()
+        action = IncidentAction(
+            incident_id=incident.id, action_type="created", to_value="new",
+        )
+        audit = AuditLog(
+            org_id=org_id,
+            action="status_change",
+            object_type="incident",
+            object_id=str(incident.id),
+        )
+        db.session.add_all([action, audit])
         db.session.commit()
 
-        task = RetentionService(db.session, storage).purge_expired(retention_days=30)
+        task = RetentionService(db.session).purge_expired(retention_days=30)
 
         assert task.status == "completed"
-        assert task.details_json["purged"] == 1
+        assert task.details_json["media_eligible_for_review"] == 1
+        assert task.details_json["media_blocked"] == 0
         assert task.details_json["detections_purged"] == 1
         assert task.task_type == "retention_purge"
-        assert db.session.get(VideoAsset, asset_id).storage_key is None
+        assert task.details_json["retention_policy"] == {
+            "version": "readme-08-v1",
+            "retention_days": 30,
+            "detection_retention_days": 30,
+            "purgeable_datasets": ["raw_detections", "evidence_media"],
+            "indefinite_datasets": ["incidents", "incident_actions", "audit_logs"],
+        }
+        assert db.session.get(VideoAsset, asset_id).storage_key == key
+        with storage.open(key) as stored:
+            assert stored.read() == MP4_HEADER
         assert db.session.get(Detection, detection_id) is None
         assert db.session.get(Incident, incident.id) is not None
+        assert db.session.get(IncidentAction, action.id) is not None
+        assert db.session.get(AuditLog, audit.id) is not None
         assert db.session.query(WorkerTask).filter_by(task_type="retention_purge").count() == 1
-        assert db.session.query(AuditLog).filter_by(action="retention_change").count() == 1
+        assert db.session.query(AuditLog).filter_by(action="retention_change").count() == 0
 
 
-def test_retention_purge_skips_unresolved_deletion_requests(evidence_app):
+def test_retention_report_marks_unresolved_deletion_requests_blocked(evidence_app):
     user_id, org_id, site_id, _other_site = create_operator(evidence_app)
     asset_id = uuid4()
     with evidence_app.app_context():
@@ -315,10 +339,10 @@ def test_retention_purge_skips_unresolved_deletion_requests(evidence_app):
         ))
         db.session.commit()
 
-        task = RetentionService(db.session, storage).purge_expired(retention_days=30)
+        task = RetentionService(db.session).purge_expired(retention_days=30)
 
-        assert task.details_json["purged"] == 0
-        assert task.details_json["skipped"] == 1
+        assert task.details_json["media_eligible_for_review"] == 0
+        assert task.details_json["media_blocked"] == 1
         assert db.session.get(VideoAsset, asset_id).storage_key == key
         with storage.open(key) as stored:
             assert stored.read() == MP4_HEADER

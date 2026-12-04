@@ -69,6 +69,9 @@ Worker heartbeats retain a worker-name natural key.
   remain counted on their job. Failed jobs do not create incidents; successful
   jobs may create none.
 - Incident status transitions belong in the service layer (README 04).
+- Incidents are closed, not hard-deleted. ORM guards and revision 0015 add
+  SQLite/PostgreSQL delete guards; this invariant-protection trigger is not
+  business logic.
 - Rule polygons and optional weekly time windows are validated before writes.
   Windows use Sunday=0 through Saturday=6, `HH:MM` bounds, and allow overnight
   periods. Persistence is bounded to one hour and cooldown to 24 hours.
@@ -164,7 +167,8 @@ the rule version and priority factors used to create them.
 Revision `0014_audit_log_hardening` assigns ordered 64-bit audit IDs, requires
 organisation ownership, constrains the action/object taxonomies, sanitizes
 legacy details, and adds the composite history indexes while preserving
-database append-only triggers.
+database append-only triggers. Revision `0015_protect_incident_deletion`
+rejects hard deletion of operational incidents in SQLite and PostgreSQL.
 For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.

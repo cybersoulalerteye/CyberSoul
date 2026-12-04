@@ -6,6 +6,8 @@
 Define the database engine strategy, environment topology, naming conventions,
 and shared schema rules. The backend's current schema details live in
 [backend/README-02-database-schema.md](../backend/README-02-database-schema.md).
+Backup and retention operations are defined in this
+[data lifecycle runbook](README-08-backups-restore-data-lifecycle.md).
 
 ## Engine strategy
 
@@ -55,7 +57,8 @@ database URL or credentials.
 - Enum values are stored as text with portable check constraints; native
   PostgreSQL enum types are not used.
 - New schema behavior belongs in a reviewed Alembic migration. Do not put
-  business logic in database triggers.
+  business logic in database triggers. Narrow triggers may enforce integrity
+  invariants such as append-only history or prohibiting incident hard deletes.
 - Avoid persisting secrets or logging password hashes and unnecessary raw PII.
 
 ## Existing schema deviations

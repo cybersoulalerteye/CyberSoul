@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import Organisation, Site, User
+from app.models import Incident, Organisation, Site, User
 from app.repositories.auth import SYSTEM_AUDIT_ORG_ID
 
 
@@ -178,6 +178,22 @@ def test_rule_version_migration_backfills_and_round_trips(app):
             with db.engine.begin() as connection:
                 connection.execute(
                     audit_logs.delete().where(audit_logs.c.id == login_event.id)
+                )
+        unreferenced_incident = Incident(
+            org_id=organisation.id,
+            site_id=site.id,
+            type="restricted_zone_intrusion",
+            priority="medium",
+            priority_reason="Delete guard test.",
+        )
+        db.session.add(unreferenced_incident)
+        db.session.commit()
+        with pytest.raises(IntegrityError):
+            with db.engine.begin() as connection:
+                connection.execute(
+                    incidents.delete().where(
+                        incidents.c.id == unreferenced_incident.id.hex
+                    )
                 )
 
         command.downgrade(config, "0012_evidence_action_history")

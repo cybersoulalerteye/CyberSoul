@@ -1,4 +1,4 @@
-"""Scheduled, recorded purge of expired private media."""
+"""Purge raw detections and report media eligible for reviewed deletion."""
 
 import logging
 from datetime import datetime, timedelta, timezone
@@ -11,21 +11,32 @@ from ..models import (
     Detection,
     EvidenceDeletionRequest,
     ProcessingJob,
-    Site,
     VideoAsset,
     WorkerTask,
 )
-from ..repositories.auth import AuditRepository
-from ..storage.adapters import EvidenceStorage
-from .media_deletion import remove_asset_media
 
 logger = logging.getLogger(__name__)
 
+RETENTION_POLICY_VERSION = "readme-08-v1"
+PURGEABLE_DATASETS = ("raw_detections", "evidence_media")
+INDEFINITE_DATASETS = ("incidents", "incident_actions", "audit_logs")
+
+
+def _policy_record(
+    retention_days: int, detection_retention_days: int,
+) -> dict[str, object]:
+    return {
+        "version": RETENTION_POLICY_VERSION,
+        "retention_days": retention_days,
+        "detection_retention_days": detection_retention_days,
+        "purgeable_datasets": list(PURGEABLE_DATASETS),
+        "indefinite_datasets": list(INDEFINITE_DATASETS),
+    }
+
 
 class RetentionService:
-    def __init__(self, session: Session, storage: EvidenceStorage) -> None:
+    def __init__(self, session: Session) -> None:
         self.session = session
-        self.storage = storage
 
     def purge_expired(
         self, retention_days: int, *, detection_retention_days: int = 30
@@ -36,8 +47,12 @@ class RetentionService:
             details_json={
                 "retention_days": retention_days,
                 "detection_retention_days": detection_retention_days,
-                "purged": 0,
-                "detections_purged": 0, "skipped": 0,
+                "retention_policy": _policy_record(
+                    retention_days, detection_retention_days
+                ),
+                "media_eligible_for_review": 0,
+                "media_blocked": 0,
+                "detections_purged": 0,
             },
             started_at=started,
         )
@@ -46,9 +61,9 @@ class RetentionService:
 
         cutoff = started - timedelta(days=retention_days)
         detection_cutoff = started - timedelta(days=detection_retention_days)
-        purged = 0
         detections_purged = 0
-        skipped = 0
+        media_eligible = 0
+        media_blocked = 0
         try:
             detections_purged = self.session.execute(
                 delete(Detection).where(Detection.created_at < detection_cutoff)
@@ -57,7 +72,8 @@ class RetentionService:
                 select(VideoAsset)
                 .where(
                     VideoAsset.created_at < cutoff,
-                    (VideoAsset.storage_key.is_not(None) | VideoAsset.deleted_at.is_(None)),
+                    VideoAsset.storage_key.is_not(None),
+                    VideoAsset.deleted_at.is_(None),
                 )
                 .order_by(VideoAsset.created_at)
             ))
@@ -75,45 +91,31 @@ class RetentionService:
                     ).limit(1)
                 )
                 if active_job is not None or pending_request is not None:
-                    skipped += 1
+                    media_blocked += 1
                     continue
-                remove_asset_media(self.session, self.storage, asset)
-                site = self.session.get(Site, asset.site_id)
-                asset.storage_key = None
-                asset.deleted_at = asset.deleted_at or datetime.now(timezone.utc)
-                AuditRepository(self.session).record(
-                    action="retention_change",
-                    object_type="video_asset",
-                    object_id=str(asset.id),
-                    user_id=None,
-                    org_id=site.org_id if site else None,
-                    ip=None,
-                    details={
-                        "operation": "retention_purge",
-                        "retention_days": retention_days,
-                        "cutoff": cutoff.isoformat(),
-                        "irreversible": True,
-                    },
-                )
-                self.session.commit()
-                purged += 1
+                media_eligible += 1
             task.status = "completed"
             task.details_json = {
                 "retention_days": retention_days,
                 "cutoff": cutoff.isoformat(),
                 "detection_retention_days": detection_retention_days,
                 "detections_cutoff": detection_cutoff.isoformat(),
-                "purged": purged,
+                "retention_policy": _policy_record(
+                    retention_days, detection_retention_days
+                ),
+                "media_eligible_for_review": media_eligible,
+                "media_blocked": media_blocked,
                 "detections_purged": detections_purged,
-                "skipped": skipped,
             }
             task.completed_at = datetime.now(timezone.utc)
             self.session.commit()
             logger.info(
                 "retention_purge_completed",
                 extra={
-                    "task_id": str(task.id), "purged": purged,
-                    "detections_purged": detections_purged, "skipped": skipped,
+                    "task_id": str(task.id),
+                    "media_eligible_for_review": media_eligible,
+                    "media_blocked": media_blocked,
+                    "detections_purged": detections_purged,
                 },
             )
             return task
@@ -128,9 +130,12 @@ class RetentionService:
                     "cutoff": cutoff.isoformat(),
                     "detection_retention_days": detection_retention_days,
                     "detections_cutoff": detection_cutoff.isoformat(),
-                    "purged": purged,
+                    "retention_policy": _policy_record(
+                        retention_days, detection_retention_days
+                    ),
+                    "media_eligible_for_review": media_eligible,
+                    "media_blocked": media_blocked,
                     "detections_purged": detections_purged,
-                    "skipped": skipped,
                 }
                 task.completed_at = datetime.now(timezone.utc)
                 self.session.commit()

@@ -24,7 +24,13 @@ files = [
   "app/models/entities.py",
   "app/services/evidence.py",
   "app/services/media_deletion.py",
+  "app/services/backup_status.py",
   "app/services/retention.py",
   "app/services/security_posture.py",
+  "app/storage/adapters.py",
+  "app/storage/local.py",
+  "app/workers/retention.py",
   "scripts/database_backup.py",
+  "scripts/integrity_report.py",
+  "scripts/media_backup.py",
 ]

@@ -6,6 +6,8 @@
 Configuration discipline, security hardening, pilot deployment, backups, and
 testing. This document distinguishes implemented prototype controls from
 operational requirements that have not been independently verified.
+Database and media backup procedures are detailed in
+[database README 08](../database/README-08-backups-restore-data-lifecycle.md).
 
 ## Configuration
 
@@ -38,11 +40,13 @@ deliberately no `production` mode until the readiness checklist is green.
 | `WORKER_MAX_ATTEMPTS` | `3` | Maximum processing attempts |
 | `WORKER_POLL_SECONDS` | `2` | Video worker queue poll interval |
 | `WORKER_PROGRESS_EVERY` | `10` | Sample count between progress updates |
-| `RETENTION_DAYS` | `30` | Age in days before evidence media is eligible for purge |
+| `RETENTION_DAYS` | `30` | Age in days before evidence media is reported eligible for reviewed deletion |
 | `DETECTION_RETENTION_DAYS` | `30` | Age in days before raw detection rows are purged; incidents and audit history remain |
 | `RETENTION_PURGE_INTERVAL_SECONDS` | `86400` | Retention worker schedule interval (minimum 60 seconds) |
+| `BACKUP_STATUS_FILE` | `instance/backup-status.json` | Protected status file updated by verified backup and restore-test commands |
+| `BACKUP_MAX_AGE_HOURS` | `36` | Maximum age of the last successful backup for posture status |
 | `TLS_TERMINATED` | `false` | Operator attestation that the configured reverse proxy terminates TLS |
-| `BACKUP_RESTORE_LAST_TEST` | Empty | Date `YYYY-MM-DD` of a verified restore test; required status expires after 90 days |
+| `BACKUP_RESTORE_LAST_TEST` | Empty | Legacy date `YYYY-MM-DD` fallback; status file is preferred and restore-test status expires after 90 days |
 
 `TLS_TERMINATED` and `BACKUP_RESTORE_LAST_TEST` are attestations, not
 automatically verified facts. Only set them after completing and reviewing the
@@ -65,10 +69,10 @@ explicit operator attestation; it is not a production certification.
 | Upload validation and safe generated paths | CONFIGURED | See [README 05](README-05-evidence-storage.md) |
 | Private media and per-request authorization | CONFIGURED | Media requests are authenticated, site-scoped, and audited |
 | Production-grade multi-tenancy | REQUIRED | Prototype organization scoping is not certified for tenant isolation |
-| Retention and deletion | CONFIGURED | Scheduled retention purge; deletion requests need a different administrator's approval |
+| Retention and deletion | CONFIGURED | Raw detections are purged by policy; media deletion requires a different administrator's approval |
 | View, export, and change audit | CONFIGURED | Operational and media events are recorded with append-only ORM/database guards |
 | Pilot audit database grants | REQUIRED | Runtime role must not own the table or inherit UPDATE/DELETE grants; deployment must verify privileges |
-| Backup and restore test | REQUIRED until tested | See runbook; record the verified date in `BACKUP_RESTORE_LAST_TEST` |
+| Backup and restore test | REQUIRED until tested | Both database/media backups and a reviewed restore test must be current in the posture status file |
 | Monitoring and failure handling | REQUIRED | Retry and structured logging exist; external monitoring/alerting must be configured |
 | Human review for consequential actions | CONFIGURED | Rule processing can create incidents but does not autonomously resolve or take external action |
 
@@ -77,6 +81,12 @@ Posture response example:
 ```json
 {
   "status": "REQUIRED",
+  "backups": {
+    "last_successful_database_backup_at": null,
+    "last_successful_media_backup_at": null,
+    "database_backup_engine": null,
+    "last_restore_test_at": null
+  },
   "controls": [
     {"id": "password_hashing", "status": "CONFIGURED", "details": "..."},
     {"id": "tls_termination", "status": "REQUIRED", "details": "..."}
@@ -89,15 +99,16 @@ operator attestation is true.
 
 ## Retention and reviewed deletion
 
-`RETENTION_DAYS` controls when recorded media becomes eligible for irreversible
-purge. `DETECTION_RETENTION_DAYS` independently controls raw detection-row
-retention (30 days by default); its purge preserves incidents, action history,
-and audit records. Start the separate retention worker with
-`python -m app.workers.retention`; it records every run in `worker_tasks`,
-records each purge in the audit log, skips media with an active processing job
-or an unresolved deletion request, and logs failures. Run at least one
-retention worker for the deployment. Set `RETENTION_PURGE_INTERVAL_SECONDS` to
-the desired run interval.
+`RETENTION_DAYS` controls when recorded media is reported as eligible for
+reviewed deletion; the retention worker never removes media. Deletion requires
+a pending request with a reason and approval by a different administrator.
+`DETECTION_RETENTION_DAYS` independently controls raw detection-row retention
+(30 days by default); the worker purges expired detections while preserving
+incidents, action history, and audit records. Start the separate retention
+worker with `python -m app.workers.retention`; it records each run and the
+policy version in `worker_tasks` and logs failures. Run at least one retention
+worker for the deployment. Set `RETENTION_PURGE_INTERVAL_SECONDS` to the desired
+run interval. See the [data lifecycle runbook](../database/README-08-backups-restore-data-lifecycle.md).
 
 Audit rows are retained indefinitely by the current application, independently
 of media and detection retention. There is no audit purge API or job. Any future
@@ -145,25 +156,37 @@ returns a 503 envelope when the database cannot be reached.
 
 ## Backup and restore runbook
 
+The posture API exposes the latest successful database and media backup times,
+database engine, and restore-test date. Both backups must be no older than
+`BACKUP_MAX_AGE_HOURS`, and the restore test must be within 90 days, for
+`backup_restore=CONFIGURED`. Helpers write backup status only after verifying
+their outputs; restore-test status is written only by an explicit operator
+command after the runbook checks succeed.
+
 ### PostgreSQL pilot
 
-Use PostgreSQL client tools, inject connection settings through the secret
-manager/environment, and keep encrypted backups on storage independent of the
-database host. Restore to a new isolated database; do not overwrite the live
-database as a routine test.
+Schedule the verified PostgreSQL database and media backup commands together
+daily. Inject connection settings through the secret manager/environment, and
+keep encrypted backups on storage independent of the database host. Restore to
+a new isolated database; do not overwrite the live database as a routine test.
 
 ```sh
-pg_dump --format=custom --file=backups/alerteye-YYYYMMDD.dump
-pg_restore --list backups/alerteye-YYYYMMDD.dump
+cd backend
+python -m scripts.database_backup backup-postgres --directory /secure/backups
+python -m scripts.media_backup backup --directory /secure/media-backups
 createdb alerteye_restore_test
 pg_restore --exit-on-error --no-owner --dbname=alerteye_restore_test \
-  backups/alerteye-YYYYMMDD.dump
+  /secure/backups/alerteye-YYYYMMDDTHHMMSSffffffZ.dump
 ```
 
 Configure `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD` through
-the secret manager before running the PostgreSQL commands. After restore,
-point a test app at the restored database, apply/check migrations, check
-`/api/health`, and verify representative records and media access.
+the secret manager before running the PostgreSQL commands. The backup helper
+uses `pg_dump --format=custom` and verifies the archive with `pg_restore
+--list`; it does not print client diagnostics that could expose credentials.
+The media command copies objects through the configured adapter and verifies
+both object keys and SHA-256 content. Configure the provider's encrypted
+snapshot mechanism for non-local storage providers. Restore media into a separate empty
+root using `python -m scripts.media_backup restore --backup <snapshot> --target-root <new-root>`.
 
 ### Local SQLite development database
 
@@ -175,15 +198,24 @@ procedure.
 cd backend
 python -m scripts.database_backup backup \
   --database instance/alerteye.db --directory backups
+python -m scripts.media_backup backup --directory backups/media
 python -m scripts.database_backup restore \
   --backup backups/alerteye-YYYYMMDDTHHMMSSffffffZ.sqlite3 \
-  --database instance/alerteye.db --overwrite
+  --database instance/restore-test.sqlite3
+python -m scripts.media_backup restore \
+  --backup backups/media/media-YYYYMMDDTHHMMSSffffffZ \
+  --target-root instance/restore-media
+python -m scripts.integrity_report
 ```
 
-After a successful restore test, record its actual date as
-`BACKUP_RESTORE_LAST_TEST=YYYY-MM-DD`. This repository does not claim that a
-pilot or production restore has been performed; posture remains `REQUIRED`
-until an operator records and maintains a current test date.
+The SQLite restore command runs `PRAGMA integrity_check`; the integrity report
+reconciles database rows and media objects. Restore media separately, point an
+isolated test app at the restored data, review counts, check `/api/health`, and
+verify private-media reads before recording the restore-test date. This
+repository does not claim that a pilot or production restore has been
+performed; posture remains `REQUIRED` until an operator records and maintains
+current database/media backup and restore-test status. Only after those checks
+pass, run `python -m scripts.database_backup record-restore-test --verified`.
 
 ## Testing and CI
 
@@ -221,6 +253,8 @@ flask --app wsgi db check
 - [x] Startup fails fast on missing or invalid configuration.
 - [x] Security posture reports configured code controls and required operational controls.
 - [ ] Backup and restore performed against the target deployment and dated by its operator.
+- [x] Weekly report-only integrity check is available via `scripts.integrity_report`.
+- [x] Retention and deletion preserve incidents and history; media deletion requires review.
 - [ ] CI is green in the target repository runner (lint, type, tests, migrations).
 - [x] Do-not-claim boundaries documented in this README and [API documentation](API.md).
 - [x] `/api/health` and `/api/security/posture` report current health and posture.

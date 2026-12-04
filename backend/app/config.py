@@ -63,6 +63,10 @@ class BaseConfig:
     RETENTION_DAYS = _integer("RETENTION_DAYS", 30)
     DETECTION_RETENTION_DAYS = _integer("DETECTION_RETENTION_DAYS", 30)
     RETENTION_PURGE_INTERVAL_SECONDS = _integer("RETENTION_PURGE_INTERVAL_SECONDS", 86400)
+    BACKUP_STATUS_FILE = os.environ.get(
+        "BACKUP_STATUS_FILE", "instance/backup-status.json"
+    ).strip()
+    BACKUP_MAX_AGE_HOURS = _integer("BACKUP_MAX_AGE_HOURS", 36)
     TLS_TERMINATED = _boolean("TLS_TERMINATED", False)
     BACKUP_RESTORE_LAST_TEST = os.environ.get("BACKUP_RESTORE_LAST_TEST", "").strip() or None
     ALLOW_UNCERTAIN_RESOLUTION = _boolean("ALLOW_UNCERTAIN_RESOLUTION", False)
@@ -184,6 +188,13 @@ def validate_config(config: dict) -> None:
         or config["RETENTION_PURGE_INTERVAL_SECONDS"] < 60
     ):
         raise RuntimeError("RETENTION_PURGE_INTERVAL_SECONDS must be at least 60")
+    if not str(config.get("BACKUP_STATUS_FILE", "")).strip():
+        raise RuntimeError("BACKUP_STATUS_FILE cannot be blank")
+    if (
+        not is_integer(config.get("BACKUP_MAX_AGE_HOURS"))
+        or config["BACKUP_MAX_AGE_HOURS"] < 1
+    ):
+        raise RuntimeError("BACKUP_MAX_AGE_HOURS must be a positive integer")
     if not isinstance(config.get("TLS_TERMINATED"), bool):
         raise RuntimeError("TLS_TERMINATED must be a boolean")
     if not isinstance(config.get("ALLOW_UNCERTAIN_RESOLUTION"), bool):

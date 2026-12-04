@@ -14,6 +14,11 @@ configuration and readiness status.
 
 The posture route is a transparent status summary, not a penetration test,
 compliance certification, or proof that deployment attestations are accurate.
+Its `backups` object reports `last_successful_database_backup_at`,
+`last_successful_media_backup_at`, `database_backup_engine`, and
+`last_restore_test_at`. The `backup_restore` control is `CONFIGURED` only when
+both backups are within `BACKUP_MAX_AGE_HOURS` and the last restore test is
+within 90 days.
 
 ## Evidence deletion review
 

@@ -1,12 +1,19 @@
 """Smoke coverage for the health endpoint contract."""
 
-from datetime import date
+import json
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from flask.testing import FlaskClient
 import pytest
 
 from app import create_app
 from app.config import config_for_environment
+from app.services.backup_status import (
+    record_backup_success,
+    record_media_backup_success,
+    record_restore_test_success,
+)
 
 
 def test_health_reports_database_status(client: FlaskClient) -> None:
@@ -45,6 +52,7 @@ def test_app_factory_rejects_invalid_worker_configuration() -> None:
     [
         ({"SQLALCHEMY_DATABASE_URI": "not-a-supported-dialect://database"}, "DATABASE_URL"),
         ({"DETECTOR_BACKEND": "yolo", "DETECTOR_MODEL_PATH": ""}, "DETECTOR_MODEL_PATH"),
+        ({"BACKUP_MAX_AGE_HOURS": 0}, "BACKUP_MAX_AGE_HOURS"),
     ],
 )
 def test_app_factory_rejects_invalid_service_configuration(
@@ -100,13 +108,48 @@ def test_security_posture_reports_unverified_deployment_controls_as_required(
 
 
 def test_security_posture_uses_current_deployment_attestations(
-    client: FlaskClient,
+    client: FlaskClient, tmp_path: Path,
 ) -> None:
     client.application.config["TLS_TERMINATED"] = True
-    client.application.config["BACKUP_RESTORE_LAST_TEST"] = date.today().isoformat()
+    status_file = tmp_path / "backup-status.json"
+    client.application.config["BACKUP_STATUS_FILE"] = str(status_file)
+    record_backup_success(status_file, "sqlite")
+    record_media_backup_success(status_file)
+    record_restore_test_success(status_file, date.today())
 
     response = client.get("/api/security/posture")
 
-    controls = {item["id"]: item["status"] for item in response.get_json()["controls"]}
+    payload = response.get_json()
+    controls = {item["id"]: item["status"] for item in payload["controls"]}
     assert controls["tls_termination"] == "CONFIGURED"
     assert controls["backup_restore"] == "CONFIGURED"
+    assert payload["backups"]["last_successful_database_backup_at"] is not None
+    assert payload["backups"]["last_successful_media_backup_at"] is not None
+    assert payload["backups"]["database_backup_engine"] == "sqlite"
+    assert payload["backups"]["last_restore_test_at"] == date.today().isoformat()
+
+
+@pytest.mark.parametrize("stale_field", ["last_backup_at", "last_media_backup_at"])
+def test_security_posture_requires_recent_database_and_media_backups(
+    client: FlaskClient, tmp_path: Path, stale_field: str,
+) -> None:
+    status_file = tmp_path / "backup-status.json"
+    current_time = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "last_backup_at": current_time,
+        "backup_engine": "sqlite",
+        "last_media_backup_at": current_time,
+        "last_restore_test_at": date.today().isoformat(),
+    }
+    payload[stale_field] = (
+        datetime.now(timezone.utc) - timedelta(hours=37)
+    ).isoformat()
+    status_file.write_text(json.dumps(payload), encoding="utf-8")
+    client.application.config["BACKUP_STATUS_FILE"] = str(status_file)
+
+    response = client.get("/api/security/posture")
+
+    payload = response.get_json()
+    controls = {item["id"]: item["status"] for item in payload["controls"]}
+    assert controls["backup_restore"] == "REQUIRED"
+    assert payload["backups"]["last_successful_database_backup_at"] is not None

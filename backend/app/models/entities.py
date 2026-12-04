@@ -484,3 +484,8 @@ def prevent_audit_log_mutation(*_args: Any) -> None:
 @event.listens_for(IncidentAction, "before_delete")
 def prevent_incident_action_mutation(*_args: Any) -> None:
     raise RuntimeError("incident_actions is append-only")
+
+
+@event.listens_for(Incident, "before_delete")
+def prevent_incident_deletion(*_args: Any) -> None:
+    raise RuntimeError("Incidents must be closed, not deleted")

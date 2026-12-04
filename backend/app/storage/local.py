@@ -3,16 +3,19 @@
 import os
 import re
 import tempfile
+from os import walk
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import UUID
+
+from .adapters import ReadableStream
 
 
 class LocalEvidenceStorage:
     def __init__(self, media_root: str | Path) -> None:
         self.root = Path(media_root).expanduser().resolve()
 
-    def save(self, stream: BinaryIO, *, media_id: str, suffix: str) -> str:
+    def save(self, stream: ReadableStream, *, media_id: str, suffix: str) -> str:
         org_id, asset_id = self._media_ids(media_id)
         suffix = suffix.lower().lstrip(".")
         if suffix not in {"mp4", "mov", "webm"}:
@@ -20,11 +23,11 @@ class LocalEvidenceStorage:
         key = f"{org_id}/{asset_id}/original.{suffix}"
         return self._write(stream, key)
 
-    def save_thumbnail(self, stream: BinaryIO, *, media_id: str) -> str:
+    def save_thumbnail(self, stream: ReadableStream, *, media_id: str) -> str:
         org_id, asset_id = self._media_ids(media_id)
         return self._write(stream, f"{org_id}/{asset_id}/thumbnail.jpg")
 
-    def _write(self, stream: BinaryIO, key: str) -> str:
+    def _write(self, stream: ReadableStream, key: str) -> str:
         destination = self._path(key)
         directory = destination.parent
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -78,6 +81,23 @@ class LocalEvidenceStorage:
 
     def delete(self, storage_key: str) -> None:
         self._path(storage_key).unlink(missing_ok=True)
+
+    def list_keys(self) -> list[str]:
+        if not self.root.exists():
+            return []
+        keys = []
+        for directory, subdirectories, filenames in walk(self.root, followlinks=False):
+            base = Path(directory)
+            subdirectories[:] = [
+                name for name in subdirectories
+                if not (base / name).is_symlink()
+            ]
+            for filename in filenames:
+                path = base / filename
+                if path.is_symlink() or not path.is_file():
+                    continue
+                keys.append(path.relative_to(self.root).as_posix())
+        return sorted(keys)
 
     @staticmethod
     def _media_ids(media_id: str) -> tuple[str, str]:

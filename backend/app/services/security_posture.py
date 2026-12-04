@@ -1,18 +1,49 @@
 """Runtime security posture reporting without deployment overclaims."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from flask import current_app
+
+from .backup_status import read_backup_status
 
 
 def security_posture() -> dict:
     """Return control statuses; infrastructure controls require operator attestations."""
     tls_configured = bool(current_app.config["TLS_TERMINATED"])
-    backup_test = current_app.config.get("BACKUP_RESTORE_LAST_TEST")
-    backup_current = False
-    if backup_test:
-        tested_on = date.fromisoformat(backup_test)
-        backup_current = (date.today() - tested_on).days <= 90
+    backup_status = read_backup_status(Path(current_app.config["BACKUP_STATUS_FILE"]))
+    restore_dates = [
+        tested_on for tested_on in (
+            backup_status.last_restore_test_at,
+            date.fromisoformat(current_app.config["BACKUP_RESTORE_LAST_TEST"])
+            if current_app.config.get("BACKUP_RESTORE_LAST_TEST") else None,
+        ) if tested_on is not None
+    ]
+    last_restore_test_at = max(restore_dates) if restore_dates else None
+    today = date.today()
+    restore_test_current = (
+        last_restore_test_at is not None
+        and 0 <= (today - last_restore_test_at).days <= 90
+    )
+    last_backup_at = backup_status.last_backup_at
+    database_backup_age = (
+        datetime.now(timezone.utc) - last_backup_at
+        if last_backup_at is not None else None
+    )
+    last_media_backup_at = backup_status.last_media_backup_at
+    media_backup_age = (
+        datetime.now(timezone.utc) - last_media_backup_at
+        if last_media_backup_at is not None else None
+    )
+    maximum_backup_age = timedelta(
+        hours=current_app.config["BACKUP_MAX_AGE_HOURS"]
+    )
+    backup_current = (
+        database_backup_age is not None
+        and timedelta(0) <= database_backup_age <= maximum_backup_age
+        and media_backup_age is not None
+        and timedelta(0) <= media_backup_age <= maximum_backup_age
+    )
 
     controls = [
         {
@@ -53,7 +84,7 @@ def security_posture() -> dict:
         {
             "id": "retention_and_deletion",
             "status": "CONFIGURED",
-            "details": "Retention purge and dual-person reviewed deletion are implemented; operators must schedule the worker.",
+            "details": "Raw detections are purged by policy; media is only reported as eligible until a different administrator approves deletion.",
         },
         {
             "id": "audit_events",
@@ -67,8 +98,13 @@ def security_posture() -> dict:
         },
         {
             "id": "backup_restore",
-            "status": "CONFIGURED" if backup_current else "REQUIRED",
-            "details": "A restore test within 90 days must be recorded in BACKUP_RESTORE_LAST_TEST.",
+            "status": (
+                "CONFIGURED" if backup_current and restore_test_current else "REQUIRED"
+            ),
+            "details": (
+                "Database and media backups within BACKUP_MAX_AGE_HOURS and a "
+                "restore test within 90 days are required."
+            ),
         },
         {
             "id": "monitoring_and_retries",
@@ -86,4 +122,19 @@ def security_posture() -> dict:
         if all(control["status"] == "CONFIGURED" for control in controls)
         else "REQUIRED"
     )
-    return {"status": overall, "controls": controls}
+    return {
+        "status": overall,
+        "controls": controls,
+        "backups": {
+            "last_successful_database_backup_at": (
+                last_backup_at.isoformat() if last_backup_at else None
+            ),
+            "last_successful_media_backup_at": (
+                last_media_backup_at.isoformat() if last_media_backup_at else None
+            ),
+            "database_backup_engine": backup_status.backup_engine,
+            "last_restore_test_at": (
+                last_restore_test_at.isoformat() if last_restore_test_at else None
+            ),
+        },
+    }

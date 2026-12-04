@@ -192,6 +192,14 @@ def test_assignment_rows_cascade_but_referenced_site_deletion_is_blocked(
         db.session.rollback()
 
         assert db.session.query(Site).filter_by(id=site.id).one()
+        if reference_type == "incident":
+            with pytest.raises(RuntimeError, match="must be closed, not deleted"):
+                db.session.delete(reference)
+                db.session.commit()
+            db.session.rollback()
+            assert db.session.query(Incident).filter_by(id=reference.id).one()
+            db.drop_all()
+            return
         db.session.delete(reference)
         db.session.commit()
         second_user = User(

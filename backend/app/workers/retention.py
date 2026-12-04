@@ -18,9 +18,7 @@ def run_retention_worker(stop: Event) -> None:
     with app.app_context():
         while not stop.is_set():
             try:
-                RetentionService(
-                    db.session, app.extensions["evidence_storage"],
-                ).purge_expired(
+                RetentionService(db.session).purge_expired(
                     app.config["RETENTION_DAYS"],
                     detection_retention_days=app.config["DETECTION_RETENTION_DAYS"],
                 )

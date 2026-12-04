@@ -163,9 +163,14 @@ def test_assignment_rows_cascade_but_referenced_site_deletion_is_blocked(
         db.session.add(UserSite(user_id=user.id, site_id=site.id))
         if reference_type == "rule":
             reference = Rule(
+                org_id=organisation.id,
                 site_id=site.id,
                 name="Scope rule",
                 event_type="restricted_zone_intrusion",
+                zone_json={"polygon": [
+                    {"x": 0, "y": 0}, {"x": 1, "y": 0},
+                    {"x": 1, "y": 1}, {"x": 0, "y": 1},
+                ]},
                 priority="high",
                 enabled=True,
             )

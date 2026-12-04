@@ -66,6 +66,7 @@ class RuleEvaluationService:
                 priority_reason_override=f"{candidate.priority_reason} (rule: {rule.name})",
                 dedupe_identity=candidate.tracker_id,
                 system_generated=True,
+                selected_rule=rule,
             )
             results.append({"incident_id": incident.short_code, "created": created,
                             "track_id": candidate.tracker_id,

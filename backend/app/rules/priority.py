@@ -46,13 +46,26 @@ class PriorityRuleEngine:
         if window:
             try:
                 local_at = local_at.astimezone(ZoneInfo(timezone_name))
-                start = time.fromisoformat(window["start"])
-                end = time.fromisoformat(window["end"])
+                start = time.fromisoformat(window.get("from", window.get("start")))
+                end = time.fromisoformat(window.get("to", window.get("end")))
                 current = local_at.timetz().replace(tzinfo=None)
-                inside = (start <= current < end) if start <= end else (current >= start or current < end)
+                days = window.get("days", range(7))
+                active_days = set(days)
+                day = (local_at.weekday() + 1) % 7
+                if start < end:
+                    inside = day in active_days and start <= current < end
+                elif start > end:
+                    inside = (
+                        (day in active_days and current >= start)
+                        or ((day - 1) % 7 in active_days and current < end)
+                    )
+                else:
+                    inside = False
                 if inside:
-                    factors.append(f"after-hours ({window['start']}–{window['end']})")
-            except (KeyError, ValueError, ZoneInfoNotFoundError):
+                    factors.append(
+                        f"after-hours ({start.strftime('%H:%M')}–{end.strftime('%H:%M')})"
+                    )
+            except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError):
                 pass
         if rule.persistence_s > 0 and persistence_s >= rule.persistence_s:
             factors.append(f"persistence {persistence_s:g}s")

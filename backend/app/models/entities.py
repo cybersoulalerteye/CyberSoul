@@ -12,7 +12,6 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Enum,
-    Float,
     ForeignKey,
     Index,
     Integer,
@@ -291,9 +290,14 @@ class Incident(Base):
     site_id: Mapped[UUID] = mapped_column(ForeignKey("sites.id"), nullable=False, index=True)
     source_id: Mapped[UUID | None] = mapped_column(ForeignKey("video_sources.id"), index=True)
     video_asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("video_assets.id"), index=True)
+    rule_id: Mapped[UUID | None] = mapped_column(ForeignKey("rules.id"))
+    rule_version: Mapped[int | None] = mapped_column(Integer)
     type: Mapped[str] = mapped_column(String(100), nullable=False)
     priority: Mapped[str] = enum_column("incident_priority", "high", "medium", "low")
     priority_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    priority_factors_json: Mapped[list[str] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
     status: Mapped[str] = enum_column(
         "incident_status", "new", "assigned", "acknowledged", "investigating", "escalated",
         "resolved", "closed", default="new", server_default="new",
@@ -315,6 +319,7 @@ class Incident(Base):
         Index("ix_incidents_org_site_status", "org_id", "site_id", "status"),
         Index("ix_incidents_status_priority_created", "status", "priority", "created_at"),
         Index("ix_incidents_review_label", "review_label"),
+        Index("ix_incidents_rule_version", "rule_id", "rule_version"),
     )
 
 
@@ -370,19 +375,63 @@ class Rule(Base):
     __tablename__ = "rules"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    org_id: Mapped[UUID | None] = mapped_column(ForeignKey("organisations.id"), index=True)
+    org_id: Mapped[UUID] = mapped_column(ForeignKey("organisations.id"), nullable=False, index=True)
     site_id: Mapped[UUID | None] = mapped_column(ForeignKey("sites.id"), index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    zone_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    persistence_s: Mapped[float] = mapped_column(Float, nullable=False, default=0)
-    cooldown_s: Mapped[float] = mapped_column(Float, nullable=False, default=0)
-    time_window_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    zone_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+    persistence_s: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cooldown_s: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    time_window_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
     priority: Mapped[str] = enum_column("rule_priority", "high", "medium", "low")
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
 
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('restricted_zone_intrusion')",
+            name="ck_rules_event_type",
+        ),
+        CheckConstraint(
+            "persistence_s >= 0 AND persistence_s <= 3600",
+            name="ck_rules_persistence_range",
+        ),
+        CheckConstraint(
+            "cooldown_s >= 0 AND cooldown_s <= 86400",
+            name="ck_rules_cooldown_range",
+        ),
+        CheckConstraint("version > 0", name="ck_rules_version_positive"),
+        Index("ix_rules_event_type", "event_type"),
+        Index("ix_rules_enabled", "enabled"),
+    )
+
+
+class RuleVersion(Base):
+    __tablename__ = "rule_versions"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    rule_id: Mapped[UUID] = mapped_column(
+        ForeignKey("rules.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("rule_id", "version", name="uq_rule_versions_rule_version"),
+    )
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"

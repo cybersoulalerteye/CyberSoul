@@ -32,10 +32,11 @@ current ORM mappings. The initial migration is a frozen schema snapshot in
 | `video_assets` | UUID id, site_id FK, nullable source_id FK, unique generated filename, nullable private storage_key, sanitized original_name, size_bytes (bigint > 0), duration_s (numeric), captured_at, status (`queued`, `processing`, `ready`, `failed`; default `queued`), nullable deleted_at, created_at, updated_at; indexes `site_id`, `status`, `source_id` |
 | `processing_jobs` | UUID id, video_asset_id FK, status (`queued`, `processing`, `completed`, `failed`; default `queued`), progress_pct (0–100; default 0), error_code, attempts, nullable warnings_json (JSON/JSONB), nullable requester FK, created_at, updated_at, queued_at, started_at, completed_at; indexes `status`, `video_asset_id`, `queued_at` |
 | `detections` | UUID id, processing_job_id FK, video_asset_id FK, label CHECK (`person`, `vehicle`, `other`), nullable confidence (numeric 0–1; context only), normalized bbox_json (`x`, `y`, `w`, `h`), numeric frame_ts_s, tracker_id, created_at; indexes `(video_asset_id, label)` and `processing_job_id` |
-| `incidents` | UUID id, unique short_code, org_id/site_id FKs, nullable source_id and video_asset_id FKs, type CHECK (`restricted_zone_intrusion`), rule-derived priority (`high`, `medium`, `low`) and required priority_reason, status (`new`, `assigned`, `acknowledged`, `investigating`, `escalated`, `resolved`, `closed`; default `new`), nullable review_label (`genuine`, `false_positive`, `duplicate`, `uncertain`), nullable owner_user_id FK, nullable unique dedupe_group_key, nullable related_incident_ids_json (JSON/JSONB), created_at, updated_at, closed_at |
+| `incidents` | UUID id, unique short_code, org_id/site_id FKs, nullable source_id, video_asset_id, rule_id FK, rule_version, and priority_factors_json (JSON/JSONB), type CHECK (`restricted_zone_intrusion`), rule-derived priority (`high`, `medium`, `low`) and required priority_reason, status (`new`, `assigned`, `acknowledged`, `investigating`, `escalated`, `resolved`, `closed`; default `new`), nullable review_label (`genuine`, `false_positive`, `duplicate`, `uncertain`), nullable owner_user_id FK, nullable unique dedupe_group_key, nullable related_incident_ids_json (JSON/JSONB), created_at, updated_at, closed_at |
 | `evidence` | UUID id, incident_id FK (`ON DELETE CASCADE`), video_asset_id FK, numeric clip_start_s/clip_end_s (`clip_end_s > clip_start_s`), opaque storage_key, created_at |
 | `incident_actions` | Auto-incrementing 64-bit id (SQLite integer variant), incident_id FK, nullable user_id FK, constrained action_type, nullable from_value/to_value and payload_json, created_at; indexes `(incident_id, created_at)`, `action_type`, `user_id`; append-only |
-| `rules` | UUID id, nullable site_id FK, name, event_type, zone_json, persistence_s, cooldown_s, time_window_json, priority (`high`, `medium`, `low`), enabled, created_at, updated_at |
+| `rules` | UUID id, required org_id FK, nullable site_id FK, name, event_type CHECK (`restricted_zone_intrusion`), required zone_json (JSON/JSONB), integer persistence_s (0–3600), integer cooldown_s (0–86400), nullable time_window_json (JSON/JSONB), priority (`high`, `medium`, `low`), enabled (default true), version (default 1), created_at, updated_at; indexes `org_id`, `site_id`, `event_type`, `enabled` |
+| `rule_versions` | UUID id, rule_id FK (`ON DELETE CASCADE`), version, full snapshot_json (JSON/JSONB), created_at; unique `(rule_id, version)` |
 | `worker_tasks` | UUID id, task_type, status, details_json, error_code, created_at, updated_at, started_at, completed_at |
 | `evidence_deletion_requests` | UUID id, video_asset_id and requester/reviewer FKs, request/review reasons, status, requested_at, created_at, updated_at, reviewed_at, completed_at |
 | `worker_heartbeats` | Worker-name natural primary key, nullable active_job_id FK, last_seen, created_at, updated_at |
@@ -68,6 +69,13 @@ Worker heartbeats retain a worker-name natural key.
   remain counted on their job. Failed jobs do not create incidents; successful
   jobs may create none.
 - Incident status transitions belong in the service layer (README 04).
+- Rule polygons and optional weekly time windows are validated before writes.
+  Windows use Sunday=0 through Saturday=6, `HH:MM` bounds, and allow overnight
+  periods. Persistence is bounded to one hour and cooldown to 24 hours.
+- Rule creation records version 1; each material update increments the version
+  and inserts an immutable configuration snapshot. Rule-driven incidents store
+  the rule ID/version and priority factors used at creation; later rule changes
+  do not rewrite past incidents.
 - The rule/lifecycle service creates incidents; no database trigger creates
   them from raw detections. Raw detections have a separate configurable
   30-day default retention via `DETECTION_RETENTION_DAYS`; incident and audit
@@ -138,6 +146,9 @@ adds the requested query indexes, and upgrades detection numeric/JSON types.
 Revision `0012_evidence_action_history` enforces positive numeric evidence
 ranges and cascade deletion for evidence, then upgrades incident actions to
 append-only, constrained history with from/to values and view/export events.
+Revision `0013_rule_versioning` validates and tightens rule configuration,
+normalizes time-window data, creates version snapshots, and links incidents to
+the rule version and priority factors used to create them.
 For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.

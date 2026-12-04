@@ -46,7 +46,10 @@ def _rule_values(payload) -> dict:
     if "zone" in data and data["zone"] is not None:
         data["zone"] = {"polygon": [point.model_dump() if hasattr(point, "model_dump") else point for point in payload.zone.polygon]}
     if "time_window" in data:
-        data["time_window"] = payload.time_window.model_dump() if payload.time_window is not None else None
+        data["time_window"] = (
+            payload.time_window.model_dump(by_alias=True)
+            if payload.time_window is not None else None
+        )
     return data
 
 

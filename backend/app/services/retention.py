@@ -4,10 +4,11 @@ import logging
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..models import (
+    Detection,
     EvidenceDeletionRequest,
     ProcessingJob,
     Site,
@@ -26,20 +27,32 @@ class RetentionService:
         self.session = session
         self.storage = storage
 
-    def purge_expired(self, retention_days: int) -> WorkerTask:
+    def purge_expired(
+        self, retention_days: int, *, detection_retention_days: int = 30
+    ) -> WorkerTask:
         started = datetime.now(timezone.utc)
         task = WorkerTask(
             id=uuid4(), task_type="retention_purge", status="processing",
-            details_json={"retention_days": retention_days, "purged": 0, "skipped": 0},
+            details_json={
+                "retention_days": retention_days,
+                "detection_retention_days": detection_retention_days,
+                "purged": 0,
+                "detections_purged": 0, "skipped": 0,
+            },
             started_at=started,
         )
         self.session.add(task)
         self.session.commit()
 
         cutoff = started - timedelta(days=retention_days)
+        detection_cutoff = started - timedelta(days=detection_retention_days)
         purged = 0
+        detections_purged = 0
         skipped = 0
         try:
+            detections_purged = self.session.execute(
+                delete(Detection).where(Detection.created_at < detection_cutoff)
+            ).rowcount or 0
             assets = list(self.session.scalars(
                 select(VideoAsset)
                 .where(
@@ -88,14 +101,20 @@ class RetentionService:
             task.details_json = {
                 "retention_days": retention_days,
                 "cutoff": cutoff.isoformat(),
+                "detection_retention_days": detection_retention_days,
+                "detections_cutoff": detection_cutoff.isoformat(),
                 "purged": purged,
+                "detections_purged": detections_purged,
                 "skipped": skipped,
             }
             task.completed_at = datetime.now(timezone.utc)
             self.session.commit()
             logger.info(
                 "retention_purge_completed",
-                extra={"task_id": str(task.id), "purged": purged, "skipped": skipped},
+                extra={
+                    "task_id": str(task.id), "purged": purged,
+                    "detections_purged": detections_purged, "skipped": skipped,
+                },
             )
             return task
         except Exception:
@@ -107,7 +126,10 @@ class RetentionService:
                 task.details_json = {
                     "retention_days": retention_days,
                     "cutoff": cutoff.isoformat(),
+                    "detection_retention_days": detection_retention_days,
+                    "detections_cutoff": detection_cutoff.isoformat(),
                     "purged": purged,
+                    "detections_purged": detections_purged,
                     "skipped": skipped,
                 }
                 task.completed_at = datetime.now(timezone.utc)

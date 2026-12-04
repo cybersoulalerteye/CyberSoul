@@ -144,7 +144,7 @@ def add_note(incident_id: str):
     service = _service()
     incident = service.get_incident(incident_id, _allowed_sites())
     action = service.add_note(_actor(), incident, payload.text, _ip())
-    return jsonify({"action": service.serialize_action(action)}), 201
+    return jsonify({"action": service.serialize_action(action, incident.short_code)}), 201
 
 
 @incidents_blueprint.post("/<string:incident_id>/escalate")
@@ -163,8 +163,10 @@ def incident_actions(incident_id: str):
     service = _service()
     site_ids = _allowed_sites()
     incident = service.get_incident(incident_id, site_ids)
-    return jsonify({"actions": [service.serialize_action(action)
-                                  for action in service.actions.for_incident(incident.id, site_ids)]})
+    return jsonify({"actions": [
+        service.serialize_action(action, incident.short_code)
+        for action in service.actions.for_incident(incident.id, site_ids)
+    ]})
 
 
 @incidents_blueprint.get("/<string:incident_id>/export.csv")
@@ -178,14 +180,14 @@ def export_incident(incident_id: str):
     writer.writerow(["id", "site", "type", "priority", "priority_reason", "status",
                      "review_label", "owner_user_id", "created_at", "updated_at"])
     writer.writerow([_csv_value(value) for value in (
-        incident.id, site.name if site else "[deleted]", incident.type, incident.priority,
+        incident.short_code, site.name if site else "[deleted]", incident.type, incident.priority,
         incident.priority_reason, incident.status, incident.review_label,
         incident.owner_user_id, incident.created_at.isoformat(), incident.updated_at.isoformat(),
     )])
-    service.record_export(_actor(), object_type="incident", object_id=incident.id,
+    service.record_export(_actor(), object_type="incident", object_id=incident.short_code,
                           ip=_ip(), count=1)
     return Response(output.getvalue(), mimetype="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="incident-{incident.id}.csv"'})
+                    headers={"Content-Disposition": f'attachment; filename="incident-{incident.short_code}.csv"'})
 
 
 @incidents_blueprint.get("/export.csv")
@@ -198,7 +200,7 @@ def export_incidents():
                      "status", "review_label", "owner_user_id", "created_at", "updated_at"])
     for incident in incidents:
         writer.writerow([_csv_value(value) for value in (
-            incident.id, incident.site_id, incident.source_id, incident.type,
+            incident.short_code, incident.site_id, incident.source_id, incident.type,
             incident.priority, incident.priority_reason, incident.status,
             incident.review_label, incident.owner_user_id,
             incident.created_at.isoformat(), incident.updated_at.isoformat(),

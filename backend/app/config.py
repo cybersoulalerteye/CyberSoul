@@ -61,6 +61,7 @@ class BaseConfig:
     WORKER_POLL_SECONDS = _number("WORKER_POLL_SECONDS", 2)
     WORKER_PROGRESS_EVERY = _integer("WORKER_PROGRESS_EVERY", 10)
     RETENTION_DAYS = _integer("RETENTION_DAYS", 30)
+    DETECTION_RETENTION_DAYS = _integer("DETECTION_RETENTION_DAYS", 30)
     RETENTION_PURGE_INTERVAL_SECONDS = _integer("RETENTION_PURGE_INTERVAL_SECONDS", 86400)
     TLS_TERMINATED = _boolean("TLS_TERMINATED", False)
     BACKUP_RESTORE_LAST_TEST = os.environ.get("BACKUP_RESTORE_LAST_TEST", "").strip() or None
@@ -173,6 +174,11 @@ def validate_config(config: dict) -> None:
         raise RuntimeError("WORKER_PROGRESS_EVERY must be a positive integer")
     if not is_integer(config.get("RETENTION_DAYS")) or config["RETENTION_DAYS"] < 1:
         raise RuntimeError("RETENTION_DAYS must be a positive integer")
+    if (
+        not is_integer(config.get("DETECTION_RETENTION_DAYS"))
+        or config["DETECTION_RETENTION_DAYS"] < 1
+    ):
+        raise RuntimeError("DETECTION_RETENTION_DAYS must be a positive integer")
     if (
         not is_integer(config.get("RETENTION_PURGE_INTERVAL_SECONDS"))
         or config["RETENTION_PURGE_INTERVAL_SECONDS"] < 60

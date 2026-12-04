@@ -89,6 +89,9 @@ def detection_center(bbox: dict) -> tuple[float, float] | None:
         if all(key in bbox for key in ("left", "top", "width", "height")):
             return (float(bbox["left"]) + float(bbox["width"]) / 2,
                     float(bbox["top"]) + float(bbox["height"]) / 2)
+        if all(key in bbox for key in ("x", "y", "w", "h")):
+            return (float(bbox["x"]) + float(bbox["w"]) / 2,
+                    float(bbox["y"]) + float(bbox["h"]) / 2)
         if "center_x" in bbox and "center_y" in bbox:
             return float(bbox["center_x"]), float(bbox["center_y"])
     except (TypeError, ValueError):
@@ -172,6 +175,9 @@ def _bbox_iou(left: dict, right: dict) -> float:
         if all(key in box for key in ("left", "top", "width", "height")):
             x, y = float(box["left"]), float(box["top"])
             return x, y, x + float(box["width"]), y + float(box["height"])
+        if all(key in box for key in ("x", "y", "w", "h")):
+            x, y = float(box["x"]), float(box["y"])
+            return x, y, x + float(box["w"]), y + float(box["h"])
         return None
     try:
         a, b = bounds(left), bounds(right)

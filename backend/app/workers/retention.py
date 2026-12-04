@@ -20,7 +20,10 @@ def run_retention_worker(stop: Event) -> None:
             try:
                 RetentionService(
                     db.session, app.extensions["evidence_storage"],
-                ).purge_expired(app.config["RETENTION_DAYS"])
+                ).purge_expired(
+                    app.config["RETENTION_DAYS"],
+                    detection_retention_days=app.config["DETECTION_RETENTION_DAYS"],
+                )
             except Exception:
                 logger.exception("retention_worker_iteration_failed")
             finally:

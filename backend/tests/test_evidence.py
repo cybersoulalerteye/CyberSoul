@@ -10,7 +10,9 @@ from app import create_app
 from app.extensions import db
 from app.models import (
     AuditLog,
+    Detection,
     EvidenceDeletionRequest,
+    Incident,
     Organisation,
     ProcessingJob,
     Site,
@@ -252,14 +254,33 @@ def test_retention_purge_is_recorded_and_removes_expired_media(evidence_app):
             created_at=datetime.now(timezone.utc) - timedelta(days=31),
         )
         db.session.add(asset)
+        db.session.flush()
+        job = ProcessingJob(video_asset_id=asset_id, status="completed", progress_pct=100)
+        db.session.add(job)
+        db.session.flush()
+        detection_id = uuid4()
+        detection = Detection(
+            id=detection_id,
+            processing_job_id=job.id, video_asset_id=asset_id, label="person",
+            confidence=None, bbox_json={"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4},
+            frame_ts_s=1, created_at=datetime.now(timezone.utc) - timedelta(days=31),
+        )
+        incident = Incident(
+            org_id=org_id, site_id=site_id, type="restricted_zone_intrusion",
+            priority="medium", priority_reason="Operator review required.",
+        )
+        db.session.add_all([detection, incident])
         db.session.commit()
 
         task = RetentionService(db.session, storage).purge_expired(retention_days=30)
 
         assert task.status == "completed"
         assert task.details_json["purged"] == 1
+        assert task.details_json["detections_purged"] == 1
         assert task.task_type == "retention_purge"
         assert db.session.get(VideoAsset, asset_id).storage_key is None
+        assert db.session.get(Detection, detection_id) is None
+        assert db.session.get(Incident, incident.id) is not None
         assert db.session.query(WorkerTask).filter_by(task_type="retention_purge").count() == 1
         assert db.session.query(AuditLog).filter_by(action="retention_change").count() == 1
 

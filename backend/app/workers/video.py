@@ -182,7 +182,12 @@ class VideoJobWorker:
                             batch.append(Detection(
                                 processing_job_id=job.id, video_asset_id=asset.id,
                                 label=item["label"], confidence=item["confidence"],
-                                bbox_json=box, frame_ts_s=frame_index / fps,
+                                bbox_json={
+                                    "x": box["x1"], "y": box["y1"],
+                                    "w": box["x2"] - box["x1"],
+                                    "h": box["y2"] - box["y1"],
+                                },
+                                frame_ts_s=frame_index / fps,
                                 tracker_id=item.get("tracker_id"),
                             ))
                         detections_count += len(tracked)

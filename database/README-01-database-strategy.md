@@ -60,10 +60,9 @@ database URL or credentials.
 
 ## Existing schema deviations
 
-The current public incident API uses short string incident identifiers, and
-worker heartbeats use a worker-name natural key. These are legacy exceptions to
-the UUID entity-key convention; changing them requires a separately reviewed
-data/API migration. `user_sites` is a many-to-many association and has a
+Incidents use UUID primary keys and retain a separate unique short code for
+human-facing references and existing API URLs. Worker heartbeats use a
+worker-name natural key. `user_sites` is a many-to-many association and has a
 composite primary key.
 
 ## Verification

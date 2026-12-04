@@ -1,9 +1,9 @@
 """Coverage for organisation, user, site, and site-scope schema rules."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import CheckConstraint
+from sqlalchemy import CheckConstraint, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
@@ -63,6 +63,64 @@ def test_user_role_values_have_a_database_check_constraint(app) -> None:
     assert User.__table__.c.role.type.enums == ["admin", "manager", "operator", "viewer"]
 
 
+def test_incident_uuid_identity_and_database_constraints(app) -> None:
+    with app.app_context():
+        db.create_all()
+        organisation = Organisation(name="Incident schema test")
+        db.session.add(organisation)
+        db.session.flush()
+        site = Site(org_id=organisation.id, name="HQ")
+        db.session.add(site)
+        db.session.flush()
+        incident = Incident(
+            org_id=organisation.id, site_id=site.id,
+            type="restricted_zone_intrusion", priority="medium",
+            priority_reason="Review required.",
+        )
+        db.session.add(incident)
+        db.session.commit()
+
+        assert isinstance(incident.id, UUID)
+        assert incident.short_code
+        short_code_index = next(
+            item for item in inspect(db.engine).get_indexes("incidents")
+            if item["name"] == "ix_incidents_short_code"
+        )
+        assert short_code_index["unique"] == 1
+        assert Incident.__table__.c.priority_reason.nullable is False
+        assert db.session.execute(text(
+            "SELECT name FROM sqlite_master "
+            "WHERE type = 'trigger' AND tbl_name = 'incidents'"
+        )).all() == []
+
+        db.session.add(Incident(
+            org_id=organisation.id, site_id=site.id, short_code=incident.short_code,
+            type="restricted_zone_intrusion", priority="medium",
+            priority_reason="Duplicate code.",
+        ))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+        db.session.add(Incident(
+            org_id=organisation.id, site_id=site.id, type="intrusion",
+            priority="medium", priority_reason="Unsupported type.",
+        ))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+        db.session.add(Incident(
+            org_id=organisation.id, site_id=site.id,
+            type="restricted_zone_intrusion", priority="medium",
+            priority_reason=None,
+        ))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+        db.drop_all()
+
+
 def test_site_names_are_unique_per_organisation(app) -> None:
     with app.app_context():
         db.create_all()
@@ -107,14 +165,15 @@ def test_assignment_rows_cascade_but_referenced_site_deletion_is_blocked(
             reference = Rule(
                 site_id=site.id,
                 name="Scope rule",
-                event_type="intrusion",
+                event_type="restricted_zone_intrusion",
                 priority="high",
                 enabled=True,
             )
         else:
             reference = Incident(
+                org_id=organisation.id,
                 site_id=site.id,
-                type="intrusion",
+                type="restricted_zone_intrusion",
                 priority="high",
                 priority_reason="test",
                 status="new",

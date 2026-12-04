@@ -29,6 +29,10 @@ All endpoints require authentication. Admin, Manager, and Operator can mutate;
 Viewer is read-only. Every incident read applies the caller's authorized site
 IDs inside the repository. Inaccessible incident IDs return 404.
 
+Incidents have UUID primary keys and unique short codes. The API continues to
+use the short code in `id`, routes, action references, and CSV exports; evidence
+and incident-action foreign keys use the internal UUID.
+
 ## Status machine
 
 ```text
@@ -55,17 +59,26 @@ Labels are `genuine`, `false_positive`, `duplicate`, and `uncertain`. They are
 operator judgments, not model accuracy. Each label is written to the incident
 and to an immutable `incident_actions` timeline entry with actor and timestamp.
 A duplicate label requires a related incident from the same site; both
-incidents store each other's IDs in `related_ids_json`, and both changes are
-audited.
+incidents store each other's short codes in
+`related_incident_ids_json`, and both changes are audited.
 
 Detection groups must use one asset, share one tracker (or one untracked label),
 and fit within the same 30-second frame-time bucket. The current schema has no
 detection-to-rule foreign key, so the deduplication key uses site, asset, event
-type, tracker/label, and time bucket. A unique index makes repeated submissions
-of the same group return the existing incident. Rule selection is independent:
-an enabled matching event-type rule is required, a site-specific rule takes
-precedence over a global rule, and the selected rule supplies the priority and
-human-readable reason. Detection confidence never affects priority.
+type, tracker/label, and time bucket. The unique `dedupe_group_key` index makes
+repeated submissions of the same group return the existing incident. Rule
+selection is independent: an enabled matching event-type rule is required, a
+site-specific rule takes precedence over a global rule, and the selected rule
+supplies the priority and human-readable reason. Detection confidence never
+affects priority.
+
+An incident has no foreign key to raw detection rows. Evidence is represented
+by the asset and clip time range, while detection IDs used during creation are
+retained only in the action payload.
+
+Raw detections are retained separately for 30 days by default
+(`DETECTION_RETENTION_DAYS`); this purge does not remove incidents or audit
+history.
 
 ## Audit and data handling
 
@@ -85,9 +98,11 @@ them as HTML. CSV string cells are escaped against spreadsheet formula input.
 
 ## Data migration
 
-Revision `0003_incident_lifecycle` adds a unique nullable `dedupe_key` and
-`related_ids_json` to incidents. Apply it with `alembic upgrade head` or
-`flask --app wsgi db upgrade` from `backend/`.
+Revision `0011_incident_detection_schema` migrates existing short-code incident
+IDs to UUID primary keys, preserves the codes for API compatibility, and
+backfills organisation ownership and UUID foreign keys. It also adds the
+incident/detection constraints and indexes. Apply it with `alembic upgrade
+head` or `flask --app wsgi db upgrade` from `backend/`.
 
 ## Verification
 

@@ -13,10 +13,35 @@
 
 Rules support `restricted_zone_intrusion`, a normalized polygon in `[0,1]`
 coordinates, persistence and cooldown seconds, an optional local-time window,
-priority, enablement, and an optional site. Polygons require at least three
-distinct points and reject self-intersections. Site rules take precedence over
-organisation-wide rules. Rule records are scoped to an organisation; operators
-and viewers can read only rules for their assigned sites.
+priority, enablement, and an optional site. Polygon writes require at least
+three distinct points and reject self-intersections. Time windows use `days`
+from Sunday (`0`) through Saturday (`6`) and `from`/`to` in `HH:MM`; legacy
+`start`/`end` input remains accepted. Omitting `days` means every day. Overnight
+windows continue into the next day, with the selected day applying to the
+window's start. Persistence is an integer from 0 to 3600 seconds, and cooldown
+is an integer from 0 to 86400 seconds. Site rules take precedence over
+organisation-wide rules. Rule records require an organisation; operators and
+viewers can read only rules for their assigned sites.
+
+## Rule versions and priority history
+
+Rule creation stores version 1 in `rule_versions`. A material update increments
+`rules.version` and appends a full configuration snapshot; a no-op update does
+not create a new version. Snapshots are retained for audit rather than
+overwritten. The `version` is included in rule API responses.
+
+Each rule-driven incident stores `rule_id`, `rule_version`, its human-readable
+`priority_reason`, and the structured `priority_factors_json` used when it was
+created. The referenced version snapshot is retained even after the current
+rule changes. Existing incidents are linked to version 1 when their creation
+action identifies a matching rule; unknown historical references remain
+unlinked rather than being guessed.
+
+Priority begins with the rule's configured baseline. A restricted-zone factor
+can raise Low to Medium; an active time window and persistence meeting a
+positive threshold add factors, and two or more factors raise the result to
+High. Factors and the resulting reason are stored at incident creation, not
+recomputed for later reads. Detector confidence is never a factor.
 
 ## Evaluation
 
@@ -47,5 +72,6 @@ accident detection are outside this MVP scope.
 
 Rule creation and updates are written to `audit_logs`. Revision
 `0005_rule_tenancy` adds organisation scoping to rules and backfills existing
-site-specific rules from their site's organisation. Run `alembic upgrade head`
-from `backend/`.
+site-specific rules from their site's organisation. Revision
+`0013_rule_versioning` enforces rule bounds, captures rule snapshots, and adds
+incident rule-version references. Run `alembic upgrade head` from `backend/`.

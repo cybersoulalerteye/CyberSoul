@@ -16,6 +16,7 @@ from app.models import (
     Organisation,
     ProcessingJob,
     Rule,
+    RuleVersion,
     Site,
     User,
     VideoAsset,
@@ -54,10 +55,20 @@ def incident_records(app):
                       bbox_json={"x": 0.2, "y": 0.1, "w": 0.2, "h": 0.2},
                       frame_ts_s=8.0, tracker_id="person-7"),
         ]
-        rule = Rule(site_id=site.id, name="Restricted zone rule",
+        rule = Rule(org_id=organisation.id, site_id=site.id, name="Restricted zone rule",
                     event_type="restricted_zone_intrusion",
+                    zone_json={"polygon": [
+                        {"x": 0, "y": 0}, {"x": 1, "y": 0},
+                        {"x": 1, "y": 1}, {"x": 0, "y": 1},
+                    ]},
                     priority="high", enabled=True)
         db.session.add_all([*detections, rule])
+        db.session.flush()
+        db.session.add(RuleVersion(
+            rule_id=rule.id,
+            version=rule.version,
+            snapshot_json={"id": str(rule.id), "version": rule.version},
+        ))
         db.session.commit()
         yield {"actor": user, "site": site, "asset": asset, "detections": detections}
         db.session.remove()
@@ -120,6 +131,9 @@ def test_single_detection_creates_positive_clip_and_structured_action(app, incid
         assert "storage_key" not in action.payload_json
         assert "asset:" not in repr(action.payload_json)
         assert incident.id == action.incident_id
+        assert incident.rule_id is not None
+        assert incident.rule_version == 1
+        assert incident.priority_factors_json == ["restricted zone"]
 
 
 def test_incident_view_export_and_label_are_recorded_in_both_histories(

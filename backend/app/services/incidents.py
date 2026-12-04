@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,8 @@ from ..models import (
     Evidence,
     Incident,
     IncidentAction,
+    Rule,
+    RuleVersion,
     Site,
     User,
 )
@@ -126,6 +129,7 @@ class IncidentService:
         priority_reason_override: str | None = None,
         dedupe_identity: str | None = None,
         system_generated: bool = False,
+        selected_rule: Rule | None = None,
     ) -> tuple[Incident, bool]:
         if not system_generated:
             self._require_operator(actor)
@@ -193,9 +197,22 @@ class IncidentService:
         elif source_id != asset.source_id:
             raise ApiError("invalid_source", "Source does not match the recorded asset.", 422)
 
-        rule = PriorityRuleEngine(self.session).select_rule(site_id, incident_type, actor.org_id)
-        if rule is None:
+        rule = selected_rule or PriorityRuleEngine(self.session).select_rule(
+            site_id, incident_type, actor.org_id
+        )
+        if (
+            rule is None
+            or not rule.enabled
+            or rule.org_id != actor.org_id
+            or rule.event_type != incident_type
+            or (rule.site_id is not None and rule.site_id != site_id)
+        ):
             raise ApiError("no_matching_rule", "No enabled priority rule matches this incident type.", 422)
+        if self.session.scalar(select(RuleVersion.id).where(
+            RuleVersion.rule_id == rule.id,
+            RuleVersion.version == rule.version,
+        )) is None:
+            raise RuntimeError("Selected rule is missing its immutable version snapshot.")
         explanation = PriorityRuleEngine.explain(
             rule, persistence_s=(max(frames) - min(frames)) if detections else 0,
             at=asset.captured_at or datetime.now(timezone.utc), timezone_name=site.timezone,
@@ -213,9 +230,12 @@ class IncidentService:
             site_id=site_id,
             source_id=source_id,
             video_asset_id=asset.id,
+            rule_id=rule.id,
+            rule_version=rule.version,
             type=incident_type,
             priority=priority_override or explanation["priority"],
             priority_reason=priority_reason,
+            priority_factors_json=explanation["factors"],
             status="new",
             dedupe_group_key=dedupe_group_key,
             related_incident_ids_json=[],
@@ -235,10 +255,13 @@ class IncidentService:
                 "source": "detections" if detections else "recorded_evidence",
                 "detection_ids": [str(item.id) for item in detections],
                 "rule_id": str(rule.id),
+                "rule_version": rule.version,
+                "priority_factors": explanation["factors"],
                 "priority_reason": priority_reason,
             }, to_value="new")
             self._audit(actor, incident, "incident.created", ip, {
-                "status": "new", "priority": incident.priority, "rule_id": str(rule.id)
+                "status": "new", "priority": incident.priority, "rule_id": str(rule.id),
+                "rule_version": rule.version,
             })
             self._commit()
         except IntegrityError as exc:
@@ -386,6 +409,9 @@ class IncidentService:
             "site_id": str(incident.site_id),
             "source_id": str(incident.source_id) if incident.source_id else None,
             "video_asset_id": str(incident.video_asset_id) if incident.video_asset_id else None,
+            "rule_id": str(incident.rule_id) if incident.rule_id else None,
+            "rule_version": incident.rule_version,
+            "priority_factors": incident.priority_factors_json,
             "type": incident.type, "priority": incident.priority,
             "priority_reason": incident.priority_reason, "status": incident.status,
             "review_label": incident.review_label,

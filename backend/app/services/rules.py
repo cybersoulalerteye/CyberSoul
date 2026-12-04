@@ -1,12 +1,13 @@
 """Rule configuration, tenancy checks, and mutation audit orchestration."""
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..errors import ApiError
-from ..models import Rule, Site, User
+from ..models import Rule, RuleVersion, Site, User
 from ..repositories.auth import AuditRepository
 
 
@@ -23,7 +24,27 @@ class RuleService:
             "zone": rule.zone_json, "persistence_s": rule.persistence_s,
             "cooldown_s": rule.cooldown_s, "time_window": rule.time_window_json,
             "priority": rule.priority, "enabled": rule.enabled,
+            "version": rule.version,
             "created_at": rule.created_at.isoformat(), "updated_at": rule.updated_at.isoformat(),
+        }
+
+    @staticmethod
+    def snapshot(rule: Rule) -> dict:
+        return {
+            "id": str(rule.id),
+            "org_id": str(rule.org_id),
+            "site_id": str(rule.site_id) if rule.site_id else None,
+            "name": rule.name,
+            "event_type": rule.event_type,
+            "zone_json": rule.zone_json,
+            "persistence_s": rule.persistence_s,
+            "cooldown_s": rule.cooldown_s,
+            "time_window_json": rule.time_window_json,
+            "priority": rule.priority,
+            "enabled": rule.enabled,
+            "version": rule.version,
+            "created_at": rule.created_at.isoformat(),
+            "updated_at": rule.updated_at.isoformat(),
         }
 
     def list(self, actor: User, allowed_sites: set[UUID]) -> list[Rule]:
@@ -60,21 +81,52 @@ class RuleService:
         ).limit(1)) is not None
         self.session.add(rule)
         self.session.flush()
+        self.session.add(RuleVersion(
+            rule_id=rule.id,
+            version=rule.version,
+            snapshot_json=self.snapshot(rule),
+        ))
         self.audit.record(action="rule.created", object_type="rule", object_id=str(rule.id),
                           user_id=actor.id, org_id=actor.org_id, ip=ip,
-                          details={"name": rule.name, "site_id": str(site_id) if site_id else None})
+                          details={
+                              "name": rule.name,
+                              "site_id": str(site_id) if site_id else None,
+                              "version": rule.version,
+                          })
         self._commit()
         return rule, overlap
 
     def update(self, actor: User, rule: Rule, changes: dict, ip: str | None) -> Rule:
-        before = {key: getattr(rule, {"zone": "zone_json", "time_window": "time_window_json"}.get(key, key))
-                  for key in changes}
-        for key, value in changes.items():
-            setattr(rule, {"zone": "zone_json", "time_window": "time_window_json"}.get(key, key), value)
+        field_names = {"zone": "zone_json", "time_window": "time_window_json"}
+        material_changes = {
+            key: value
+            for key, value in changes.items()
+            if getattr(rule, field_names.get(key, key)) != value
+        }
+        if not material_changes:
+            return rule
+
+        before = {
+            key: getattr(rule, field_names.get(key, key))
+            for key in material_changes
+        }
+        for key, value in material_changes.items():
+            setattr(rule, field_names.get(key, key), value)
+        rule.version += 1
+        rule.updated_at = datetime.now(timezone.utc)
+        self.session.add(RuleVersion(
+            rule_id=rule.id,
+            version=rule.version,
+            snapshot_json=self.snapshot(rule),
+        ))
         self.audit.record(action="rule.updated", object_type="rule", object_id=str(rule.id),
                           user_id=actor.id, org_id=actor.org_id, ip=ip,
-                          details={"changed_fields": sorted(changes), "before": before,
-                                   "after": changes})
+                          details={
+                              "changed_fields": sorted(material_changes),
+                              "before": before,
+                              "after": material_changes,
+                              "version": rule.version,
+                          })
         self._commit()
         return rule
 

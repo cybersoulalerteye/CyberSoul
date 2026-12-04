@@ -1,9 +1,10 @@
 """Validated request shapes for transparent, rule-based prioritisation."""
 
+import re
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, Field, StrictInt, field_validator, model_validator
 
 
 def _segments_intersect(a, b, c, d) -> bool:
@@ -23,6 +24,8 @@ class Point(BaseModel):
 
 
 class Zone(BaseModel):
+    """Normalized polygon with distinct points and no self-intersections."""
+
     polygon: list[Point] = Field(min_length=3, max_length=200)
 
     @model_validator(mode="after")
@@ -44,26 +47,49 @@ class Zone(BaseModel):
 
 
 class TimeWindow(BaseModel):
-    start: str
-    end: str
+    """Weekday selection uses Sunday=0; overnight windows follow their start day."""
+
+    days: list[StrictInt] = Field(
+        default_factory=lambda: list(range(7)), min_length=1, max_length=7
+    )
+    start: str = Field(
+        validation_alias=AliasChoices("from", "start"),
+        serialization_alias="from",
+    )
+    end: str = Field(
+        validation_alias=AliasChoices("to", "end"),
+        serialization_alias="to",
+    )
+
+    @field_validator("days")
+    @classmethod
+    def valid_days(cls, value: list[int]) -> list[int]:
+        if any(day < 0 or day > 6 for day in value):
+            raise ValueError("Days must be integers from 0 (Sunday) through 6 (Saturday).")
+        if len(set(value)) != len(value):
+            raise ValueError("Days cannot contain duplicates.")
+        return sorted(value)
 
     @field_validator("start", "end")
     @classmethod
     def valid_time(cls, value: str) -> str:
-        from datetime import time
-        try:
-            time.fromisoformat(value)
-        except ValueError as exc:
-            raise ValueError("Time must use HH:MM or HH:MM:SS.") from exc
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+            raise ValueError("Time must use HH:MM.")
         return value
+
+    @model_validator(mode="after")
+    def nonzero_window(self):
+        if self.start == self.end:
+            raise ValueError("Window start and end must differ.")
+        return self
 
 
 class RuleCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     event_type: Literal["restricted_zone_intrusion"]
     zone: Zone
-    persistence_s: float = Field(default=0, ge=0, le=86400)
-    cooldown_s: float = Field(default=0, ge=0, le=604800)
+    persistence_s: StrictInt = Field(default=0, ge=0, le=3600)
+    cooldown_s: StrictInt = Field(default=0, ge=0, le=86400)
     time_window: TimeWindow | None = None
     priority: Literal["high", "medium", "low"] = "medium"
     enabled: bool = True
@@ -81,8 +107,8 @@ class RuleCreate(BaseModel):
 class RulePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     zone: Zone | None = None
-    persistence_s: float | None = Field(default=None, ge=0, le=86400)
-    cooldown_s: float | None = Field(default=None, ge=0, le=604800)
+    persistence_s: StrictInt | None = Field(default=None, ge=0, le=3600)
+    cooldown_s: StrictInt | None = Field(default=None, ge=0, le=86400)
     time_window: TimeWindow | None = None
     priority: Literal["high", "medium", "low"] | None = None
     enabled: bool | None = None

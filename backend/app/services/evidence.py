@@ -181,7 +181,11 @@ class EvidenceService:
             action="delete_request", object_type="evidence_deletion_request",
             object_id=str(deletion_request.id),
             user_id=actor.id, org_id=actor.org_id, ip=ip,
-            details={"asset_id": str(asset.id), "reason": reason, "status": "pending"},
+            details={
+                "asset_id": str(asset.id),
+                "reason_length": len(reason),
+                "status": "pending",
+            },
         )
         self._commit()
         return deletion_request
@@ -214,7 +218,7 @@ class EvidenceService:
                 object_id=str(deletion_request.id), user_id=actor.id,
                 org_id=actor.org_id, ip=ip,
                 details={"asset_id": str(asset.id), "status": "approved",
-                         "reason": approval_reason},
+                         "approval_reason_length": len(approval_reason)},
             )
             self._commit()
         elif deletion_request.approved_by_user_id != actor.id:
@@ -236,8 +240,11 @@ class EvidenceService:
                 "deletion_request_id": str(deletion_request.id),
                 "requested_by_user_id": str(deletion_request.requested_by_user_id),
                 "approved_by_user_id": str(actor.id),
-                "request_reason": deletion_request.reason,
-                "approval_reason": deletion_request.approval_reason,
+                "request_reason_length": len(deletion_request.reason),
+                "approval_reason_length": (
+                    len(deletion_request.approval_reason)
+                    if deletion_request.approval_reason else 0
+                ),
                 "irreversible": True,
             },
         )

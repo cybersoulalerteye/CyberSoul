@@ -6,9 +6,12 @@ from uuid import uuid4
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models import Organisation, Site, User
+from app.repositories.auth import SYSTEM_AUDIT_ORG_ID
 
 
 def test_rule_version_migration_backfills_and_round_trips(app):
@@ -30,12 +33,14 @@ def test_rule_version_migration_backfills_and_round_trips(app):
         db.session.flush()
 
         rule_id, incident_id = uuid4(), uuid4()
+        legacy_login_id, legacy_admin_id = uuid4(), uuid4()
         created_at = datetime.now(timezone.utc)
         with db.engine.begin() as connection:
             metadata = sa.MetaData()
             rules = sa.Table("rules", metadata, autoload_with=connection)
             incidents = sa.Table("incidents", metadata, autoload_with=connection)
             actions = sa.Table("incident_actions", metadata, autoload_with=connection)
+            audit_logs = sa.Table("audit_logs", metadata, autoload_with=connection)
             connection.execute(rules.insert().values(
                 id=rule_id.hex,
                 org_id=organisation.id.hex,
@@ -81,6 +86,33 @@ def test_rule_version_migration_backfills_and_round_trips(app):
                 payload_json={"rule_id": str(rule_id)},
                 created_at=created_at,
             ))
+            connection.execute(audit_logs.insert(), [
+                {
+                    "id": legacy_login_id.hex,
+                    "org_id": None,
+                    "user_id": None,
+                    "action": "login_failed",
+                    "object_type": "auth",
+                    "object_id": "unknown",
+                    "details_json": {
+                        "reason": "Unknown account for operator@example.test",
+                        "access_token": "must-not-survive",
+                    },
+                    "ip": "127.0.0.1",
+                    "created_at": created_at,
+                },
+                {
+                    "id": legacy_admin_id.hex,
+                    "org_id": organisation.id.hex,
+                    "user_id": user.id.hex,
+                    "action": "admin_bootstrapped",
+                    "object_type": "user",
+                    "object_id": str(user.id),
+                    "details_json": {"role": "admin"},
+                    "ip": None,
+                    "created_at": created_at,
+                },
+            ])
         db.session.commit()
 
         command.upgrade(config, "head")
@@ -89,6 +121,7 @@ def test_rule_version_migration_backfills_and_round_trips(app):
             metadata = sa.MetaData()
             rules = sa.Table("rules", metadata, autoload_with=connection)
             incidents = sa.Table("incidents", metadata, autoload_with=connection)
+            audit_logs = sa.Table("audit_logs", metadata, autoload_with=connection)
             rule = connection.execute(
                 sa.select(rules.c.version, rules.c.time_window_json)
                 .where(rules.c.id == rule_id.hex)
@@ -103,6 +136,18 @@ def test_rule_version_migration_backfills_and_round_trips(app):
             snapshot_count = connection.execute(sa.text(
                 "SELECT COUNT(*) FROM rule_versions WHERE rule_id = :rule_id"
             ), {"rule_id": rule_id.hex}).scalar_one()
+            login_event = connection.execute(
+                sa.select(audit_logs).where(
+                    audit_logs.c.action == "login_failed",
+                    audit_logs.c.object_type == "auth",
+                )
+            ).one()
+            admin_event = connection.execute(
+                sa.select(audit_logs).where(
+                    audit_logs.c.action == "permission_change",
+                    audit_logs.c.object_type == "user",
+                )
+            ).one()
 
         assert rule.version == 1
         assert rule.time_window_json == {
@@ -114,6 +159,26 @@ def test_rule_version_migration_backfills_and_round_trips(app):
         assert incident.rule_version == 1
         assert incident.priority_factors_json is None
         assert snapshot_count == 1
+        assert isinstance(login_event.id, int)
+        assert login_event.org_id == SYSTEM_AUDIT_ORG_ID.hex
+        assert login_event.details_json == {
+            "reason_length": len("Unknown account for operator@example.test")
+        }
+        assert admin_event.details_json["legacy_action"] == "admin_bootstrapped"
+        assert not {"access_token", "reason"} & set(login_event.details_json)
+
+        with pytest.raises(IntegrityError):
+            with db.engine.begin() as connection:
+                connection.execute(
+                    audit_logs.update()
+                    .where(audit_logs.c.id == login_event.id)
+                    .values(action="logout")
+                )
+        with pytest.raises(IntegrityError):
+            with db.engine.begin() as connection:
+                connection.execute(
+                    audit_logs.delete().where(audit_logs.c.id == login_event.id)
+                )
 
         command.downgrade(config, "0012_evidence_action_history")
         with db.engine.connect() as connection:
@@ -123,7 +188,21 @@ def test_rule_version_migration_backfills_and_round_trips(app):
                 sa.select(rules.c.time_window_json)
                 .where(rules.c.id == rule_id.hex)
             ).scalar_one()
+            metadata = sa.MetaData()
+            legacy_audit_logs = sa.Table(
+                "audit_logs", metadata, autoload_with=connection
+            )
+            legacy_event = connection.execute(
+                sa.select(legacy_audit_logs).where(
+                    legacy_audit_logs.c.action == "login_failed",
+                    legacy_audit_logs.c.object_type == "auth",
+                )
+            ).one()
         assert legacy_window == {"start": "22:00", "end": "06:00"}
+        assert legacy_event.org_id is None
+        assert legacy_event.details_json == {
+            "reason_length": len("Unknown account for operator@example.test")
+        }
 
         command.upgrade(config, "head")
         with db.engine.begin() as connection:

@@ -38,7 +38,7 @@ class AuthService:
         self.audit.record(
             action="login_success" if valid else "login_failure",
             object_type="auth", object_id=str(user.id) if valid else "unknown",
-            user_id=user.id if valid else None, org_id=user.org_id if valid else None,
+            user_id=user.id if user else None, org_id=user.org_id if user else None,
             ip=ip,
         )
         self._commit()

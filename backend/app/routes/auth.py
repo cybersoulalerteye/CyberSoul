@@ -108,7 +108,7 @@ def login():
         # Record throttled attempts without identifying the submitted email.
         AuthService(db.session).record_event(action="login_failure", object_type="auth",
             object_id="unknown", user_id=None, org_id=None, ip=ip,
-            details={"reason": "rate_limited"})
+            details={"failure_code": "rate_limited"})
         raise ApiError("login_throttled", "Too many sign-in attempts. Try again later.", 429)
     try:
         user = AuthService(db.session).authenticate(str(payload.email).lower(), payload.password, ip)

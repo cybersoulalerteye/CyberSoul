@@ -10,6 +10,7 @@ class AuditFilters(BaseModel):
     user: UUID | None = None
     action: str | None = Field(default=None, max_length=100)
     object_type: str | None = Field(default=None, max_length=100)
+    object_id: str | None = Field(default=None, max_length=100)
     from_: datetime | None = Field(default=None, alias="from")
     to: datetime | None = None
     site: UUID | None = None

@@ -1,12 +1,87 @@
 """Authentication, user, site assignment, and audit data access."""
 
+import re
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import AuditLog, Site, User, UserSite
+from ..models import AuditLog, Organisation, Site, User, UserSite
 from .base import BaseRepository
+
+SYSTEM_AUDIT_ORG_ID = UUID("00000000-0000-0000-0000-000000000001")
+SYSTEM_AUDIT_ORG_NAME = "System Audit Events"
+AUDIT_ACTIONS = frozenset({
+    "view", "export", "status_change", "assign", "resolve", "delete_request",
+    "footage_view", "footage_export", "retention_change", "permission_change",
+    "login", "logout", "login_failed", "handover_ack",
+})
+AUDIT_OBJECT_TYPES = frozenset({
+    "incident", "evidence", "user", "rule", "source", "site", "org",
+    "handover", "auth",
+})
+_ACTION_MAP = {
+    "admin_bootstrapped": "permission_change",
+    "evidence.uploaded": "status_change",
+    "evidence.deleted": "delete_request",
+    "incident.assigned": "assign",
+    "incident.created": "status_change",
+    "incident.escalated": "status_change",
+    "incident.exported": "export",
+    "incident.labeled": "status_change",
+    "incident.noted": "status_change",
+    "incident.related_linked": "status_change",
+    "incident.status_changed": "status_change",
+    "login_failure": "login_failed",
+    "login_success": "login",
+    "password_changed": "permission_change",
+    "processing_job.completed": "status_change",
+    "processing_job.failed": "status_change",
+    "processing_job.queued": "status_change",
+    "processing_job.retry_queued": "status_change",
+    "processing_job.retry_requested": "status_change",
+    "role_changed": "permission_change",
+    "rule.created": "permission_change",
+    "rule.updated": "permission_change",
+    "site_assignments_changed": "permission_change",
+    "user_active_changed": "permission_change",
+    "user_created": "permission_change",
+}
+_OBJECT_TYPE_MAP = {
+    "audit_export": "org",
+    "evidence_deletion_request": "evidence",
+    "incident_export": "incident",
+    "processing_job": "evidence",
+    "video_asset": "evidence",
+}
+_SENSITIVE_DETAIL_KEYS = {
+    "access_token", "approval_reason", "authorization", "contact",
+    "email", "media_path", "note", "password", "password_hash",
+    "phone", "public_url", "recipient", "recipient_email",
+    "recipient_phone", "reason", "refresh_token", "request_reason",
+    "secret", "storage_key", "storage_path", "token", "url",
+}
+_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_SENSITIVE_VALUE_RE = re.compile(
+    r"\bBearer\s+\S+|https?://\S+|(?:[A-Za-z]:[\\/]|/(?:[^/\s]+/)+)\S+",
+    re.IGNORECASE,
+)
+
+
+def _validate_audit_details(value: object, location: str = "details") -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized_key = str(key).lower()
+            if normalized_key in _SENSITIVE_DETAIL_KEYS:
+                raise ValueError(f"{location} contains a prohibited field.")
+            _validate_audit_details(item, f"{location}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_audit_details(item, f"{location}[{index}]")
+    elif isinstance(value, str) and (
+        _EMAIL_RE.search(value) or _SENSITIVE_VALUE_RE.search(value)
+    ):
+        raise ValueError(f"{location} contains prohibited sensitive data.")
 
 
 class UserRepository(BaseRepository[User]):
@@ -55,35 +130,43 @@ class AuditRepository:
         self.session = session
 
     def record(
-        self, *, action: str, object_type: str, object_id: str,
+        self, *, action: str, object_type: str, object_id: str | None,
         user_id: UUID | None, org_id: UUID | None, ip: str | None,
         details: dict | None = None,
     ) -> None:
-        # Keep the public audit taxonomy stable while retaining the legacy
-        # event name for detail during the prototype migration.
-        normalized = {
-            "login_success": "login", "login_failure": "login_failed",
-            "incident.status_changed": "resolve" if (details or {}).get("to") == "resolved" else "status_change",
-            "incident.assigned": "assign",
-            "incident.escalated": "status_change", "incident.created": "view",
-            "incident.labeled": "view", "incident.noted": "view",
-            "incident.related_linked": "view", "incident.exported": "export",
-            "evidence.uploaded": "view", "evidence.deleted": "delete_request",
-            "processing_job.queued": "view", "processing_job.retry_requested": "view",
-            "rule.created": "permission_change", "rule.updated": "permission_change",
-            "password_changed": "permission_change", "user_created": "permission_change",
-            "role_changed": "permission_change", "site_assignments_changed": "permission_change",
-            "user_active_changed": "permission_change",
-        }.get(action, action)
-        allowed = {"view", "export", "status_change", "assign", "resolve", "delete_request",
-                   "footage_view", "footage_export", "retention_change", "permission_change",
-                   "login", "logout", "login_failed", "handover_ack"}
-        if normalized not in allowed:
-            normalized = "view"
-        if action != normalized:
-            details = {**(details or {}), "legacy_action": action}
+        normalized_action = action
+        if action not in AUDIT_ACTIONS:
+            normalized_action = _ACTION_MAP.get(action, "")
+            if not normalized_action:
+                raise ValueError(f"Unsupported audit action: {action}")
+        details_payload = dict(details or {})
+        if action == "incident.status_changed":
+            normalized_action = (
+                "resolve" if details_payload.get("to") == "resolved" else "status_change"
+            )
+        if normalized_action != action:
+            details_payload.setdefault("legacy_action", action)
+
+        normalized_object_type = object_type
+        if object_type not in AUDIT_OBJECT_TYPES:
+            normalized_object_type = _OBJECT_TYPE_MAP.get(object_type, "")
+            if not normalized_object_type:
+                raise ValueError(f"Unsupported audit object type: {object_type}")
+            details_payload.setdefault("legacy_object_type", object_type)
+
+        if org_id is None:
+            if normalized_action != "login_failed" or normalized_object_type != "auth":
+                raise ValueError("Audit records require an organisation.")
+            if self.session.get(Organisation, SYSTEM_AUDIT_ORG_ID) is None:
+                raise RuntimeError(
+                    "Reserved system audit organisation is missing; apply database migrations."
+                )
+            org_id = SYSTEM_AUDIT_ORG_ID
+        if object_id is not None and len(object_id) > 100:
+            raise ValueError("Audit object_id must not exceed 100 characters.")
+        _validate_audit_details(details_payload)
         self.session.add(AuditLog(
-            org_id=org_id, user_id=user_id, action=normalized,
-            object_type=object_type, object_id=object_id,
-            details_json=details or {}, ip=ip,
+            org_id=org_id, user_id=user_id, action=normalized_action,
+            object_type=normalized_object_type, object_id=object_id,
+            details_json=details_payload or None, ip=ip,
         ))

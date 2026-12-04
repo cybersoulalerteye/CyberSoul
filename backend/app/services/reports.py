@@ -10,14 +10,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..errors import ApiError
-from ..models import AuditLog, Evidence, Incident, IncidentAction, ProcessingJob, User, VideoAsset
+from ..models import (
+    AuditLog,
+    Evidence,
+    Incident,
+    IncidentAction,
+    ProcessingJob,
+    Rule,
+    User,
+    VideoAsset,
+    VideoSource,
+)
 from ..repositories.auth import AuditRepository
-
-AUDIT_ACTIONS = {
-    "view", "export", "status_change", "assign", "resolve", "delete_request",
-    "footage_view", "footage_export", "retention_change", "permission_change",
-    "login", "logout", "login_failed", "handover_ack",
-}
 PAGE_SIZE = 100
 
 
@@ -49,6 +53,7 @@ class ReportService:
 
     def audit_rows(self, actor: User, allowed: set[UUID], *, user: UUID | None = None,
                    action: str | None = None, object_type: str | None = None,
+                   object_id: str | None = None,
                    start: datetime | None = None, end: datetime | None = None,
                    site: UUID | None = None) -> list[AuditLog]:
         sites = self.sites_for(actor, allowed, site)
@@ -59,6 +64,8 @@ class ReportService:
             query = query.where(AuditLog.action == action)
         if object_type:
             query = query.where(AuditLog.object_type == object_type)
+        if object_id is not None:
+            query = query.where(AuditLog.object_id == object_id)
         if start:
             query = query.where(AuditLog.created_at >= parse_time(start))
         if end:
@@ -68,26 +75,33 @@ class ReportService:
         # records whose referenced operational object belongs to an allowed site.
         if actor.role in {"admin", "manager"} and site is None:
             return rows
-        if actor.role in {"admin", "manager"}:
-            site_incidents = set(self.session.scalars(
-                select(Incident.short_code).where(Incident.site_id.in_(sites)))) if sites else set()
-        else:
-            site_incidents = set(self.session.scalars(
-                select(Incident.short_code).where(Incident.site_id.in_(sites)))) if sites else set()
+        site_incidents = set(self.session.scalars(
+            select(Incident.short_code).where(Incident.site_id.in_(sites)))) if sites else set()
         assets = {str(item) for item in self.session.scalars(
             select(VideoAsset.id).where(VideoAsset.site_id.in_(sites)))} if sites else set()
         jobs = {str(item) for item in self.session.scalars(
             select(ProcessingJob.id).join(VideoAsset).where(VideoAsset.site_id.in_(sites)))} if sites else set()
         evidence = {str(item) for item in self.session.scalars(
             select(Evidence.id).join(Incident).where(Incident.site_id.in_(sites)))} if sites else set()
-        visible = {"incident": site_incidents, "video_asset": assets,
-                   "evidence": evidence, "processing_job": jobs}
+        sources = {str(item) for item in self.session.scalars(
+            select(VideoSource.id).where(VideoSource.site_id.in_(sites)))} if sites else set()
+        rules = {str(item) for item in self.session.scalars(
+            select(Rule.id).where(Rule.site_id.in_(sites)))} if sites else set()
+        site_ids = {str(item) for item in sites}
+        visible = {
+            "incident": site_incidents,
+            "evidence": assets | jobs | evidence,
+            "rule": rules,
+            "site": site_ids,
+            "source": sources,
+        }
         return [row for row in rows if row.user_id == actor.id
-                or row.object_id in visible.get(row.object_type, set())]
+                or (row.object_id is not None
+                    and row.object_id in visible.get(row.object_type, set()))]
 
     @staticmethod
     def serialize_audit(row: AuditLog) -> dict:
-        return {"id": str(row.id), "org_id": str(row.org_id) if row.org_id else None,
+        return {"id": str(row.id), "org_id": str(row.org_id),
                 "user_id": str(row.user_id) if row.user_id else None, "action": row.action,
                 "object_type": row.object_type, "object_id": row.object_id,
                 "details": row.details_json, "ip": row.ip,

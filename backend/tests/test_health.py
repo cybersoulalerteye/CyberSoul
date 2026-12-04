@@ -96,6 +96,7 @@ def test_security_posture_reports_unverified_deployment_controls_as_required(
     assert controls["tls_termination"] == "REQUIRED"
     assert controls["backup_restore"] == "REQUIRED"
     assert controls["organization_tenancy"] == "REQUIRED"
+    assert controls["audit_db_privileges"] == "REQUIRED"
 
 
 def test_security_posture_uses_current_deployment_attestations(

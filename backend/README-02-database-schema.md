@@ -40,7 +40,7 @@ current ORM mappings. The initial migration is a frozen schema snapshot in
 | `worker_tasks` | UUID id, task_type, status, details_json, error_code, created_at, updated_at, started_at, completed_at |
 | `evidence_deletion_requests` | UUID id, video_asset_id and requester/reviewer FKs, request/review reasons, status, requested_at, created_at, updated_at, reviewed_at, completed_at |
 | `worker_heartbeats` | Worker-name natural primary key, nullable active_job_id FK, last_seen, created_at, updated_at |
-| `audit_logs` | UUID id, nullable org_id and user_id FKs (anonymous failed sign-in events have neither), action, object_type, object_id, details_json, ip, created_at; indexes `(object_type, object_id)` and `created_at` |
+| `audit_logs` | Auto-incrementing 64-bit id (SQLite integer variant), required org_id FK, nullable user_id FK, action and object_type CHECK constraints, nullable object_id/details_json, ip, created_at; indexes `(org_id, created_at)`, `(user_id, created_at)`, `(action, created_at)`, and `(object_type, object_id)` |
 
 All timestamps use the `UTCDateTime` type: it requires timezone-aware input,
 normalizes writes to UTC, and restores UTC awareness when SQLite returns a naive
@@ -105,6 +105,18 @@ Worker heartbeats retain a worker-name natural key.
   blocked, and the initial migration adds SQLite/PostgreSQL triggers that reject
   row updates and deletes. Production roles should also be denied those grants;
   database owners can alter triggers and are not an application runtime role.
+- Unknown-account and throttled `login_failed` events use the reserved
+  `System Audit Events` organisation because every audit row requires an
+  `org_id`. Known-account authentication events remain in that user's
+  organisation. Tenant audit APIs do not expose the reserved system stream.
+- Audit actions and object types are constrained to the public taxonomy in
+  README 09. The repository normalizes legacy event names and preserves their
+  names in sanitized details. Details reject credential, contact, URL, and
+  storage-path fields; free-form deletion reasons are not copied into audit
+  details.
+- Audit rows are retained indefinitely in this prototype; there is no audit
+  purge job or API. This exceeds the one-year minimum. Any future purge needs a
+  separately reviewed request and a `retention_change` audit event.
 - `incident_actions` is an append-only per-incident timeline, separate from the
   org-wide `audit_logs`. It stores changes in `from_value`/`to_value`, optional
   payload, actor (nullable for system actions), and timestamp. ORM guards and
@@ -149,6 +161,10 @@ append-only, constrained history with from/to values and view/export events.
 Revision `0013_rule_versioning` validates and tightens rule configuration,
 normalizes time-window data, creates version snapshots, and links incidents to
 the rule version and priority factors used to create them.
+Revision `0014_audit_log_hardening` assigns ordered 64-bit audit IDs, requires
+organisation ownership, constrains the action/object taxonomies, sanitizes
+legacy details, and adds the composite history indexes while preserving
+database append-only triggers.
 For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.

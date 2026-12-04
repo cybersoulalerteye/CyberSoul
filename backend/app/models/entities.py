@@ -436,19 +436,40 @@ class RuleVersion(Base):
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    org_id: Mapped[UUID | None] = mapped_column(ForeignKey("organisations.id"), index=True)
-    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    org_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organisations.id"), nullable=False
+    )
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     action: Mapped[str] = mapped_column(String(100), nullable=False)
     object_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    object_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    object_id: Mapped[str | None] = mapped_column(String(100))
+    details_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
     ip: Mapped[str | None] = mapped_column(String(45))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
 
     __table_args__ = (
+        CheckConstraint(
+            "action IN ('view', 'export', 'status_change', 'assign', 'resolve', "
+            "'delete_request', 'footage_view', 'footage_export', 'retention_change', "
+            "'permission_change', 'login', 'logout', 'login_failed', 'handover_ack')",
+            name="ck_audit_logs_action",
+        ),
+        CheckConstraint(
+            "object_type IN ('incident', 'evidence', 'user', 'rule', 'source', "
+            "'site', 'org', 'handover', 'auth')",
+            name="ck_audit_logs_object_type",
+        ),
+        Index("ix_audit_logs_org_created_at", "org_id", "created_at"),
+        Index("ix_audit_logs_user_created_at", "user_id", "created_at"),
+        Index("ix_audit_logs_action_created_at", "action", "created_at"),
         Index("ix_audit_logs_object", "object_type", "object_id"),
-        Index("ix_audit_logs_created_at", "created_at"),
     )
 
 

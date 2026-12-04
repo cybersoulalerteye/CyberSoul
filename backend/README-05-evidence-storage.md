@@ -58,10 +58,15 @@ If that transaction fails, the newly written media is removed. The upload
 response reports `status: "queued"`; worker execution is a separate step.
 
 `storage_key` is stored in the database and omitted from every API response.
+It is cleared after reviewed deletion or retention removes the media.
 Soft-deleted records are hidden from listing and media routes. The separate
 retention worker permanently removes expired media; reviewed deletion also
 requires a different administrator from the requester. Metadata and audit
 history remain after irreversible media deletion.
+
+An explicit retry of a failed job creates a new queued job row for the same
+asset and preserves the failed job's status, attempts, and error history.
+Automatic worker attempts are tracked on the current job's `attempts` field.
 
 ## Authorization and audit
 

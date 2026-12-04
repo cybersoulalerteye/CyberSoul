@@ -145,7 +145,7 @@ class IncidentService:
             raise ApiError("invalid_evidence", "Recorded evidence is not ready for review.", 422)
         if clip_start_s is None or clip_end_s is None or clip_start_s < 0 or clip_end_s < clip_start_s:
             raise ApiError("invalid_evidence", "Evidence clip bounds are invalid.", 422)
-        if asset.duration_s is not None and clip_end_s > asset.duration_s:
+        if asset.duration_s is not None and clip_end_s > float(asset.duration_s):
             raise ApiError("invalid_evidence", "Evidence clip exceeds the recorded asset duration.", 422)
         if source_id is None:
             source_id = asset.source_id

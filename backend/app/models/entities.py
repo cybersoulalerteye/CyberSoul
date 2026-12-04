@@ -2,11 +2,13 @@
 
 import secrets
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     Enum,
@@ -14,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     Uuid,
@@ -22,6 +25,7 @@ from sqlalchemy import (
     true,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..extensions import Base
@@ -36,7 +40,13 @@ def new_incident_code() -> str:
     return secrets.token_hex(2).upper()
 
 
-def enum_column(name: str, *values: str, nullable: bool = False):
+def enum_column(
+    name: str,
+    *values: str,
+    nullable: bool = False,
+    default: str | None = None,
+    server_default: str | None = None,
+):
     return mapped_column(
         Enum(
             *values,
@@ -46,6 +56,8 @@ def enum_column(name: str, *values: str, nullable: bool = False):
             validate_strings=True,
         ),
         nullable=nullable,
+        default=default,
+        server_default=server_default,
     )
 
 
@@ -124,7 +136,10 @@ class VideoSource(Base):
     type: Mapped[str] = enum_column("video_source_type", "ip_camera", "nvr", "vms", "file")
     make_model: Mapped[str | None] = mapped_column(String(200))
     protocol: Mapped[str] = enum_column("video_source_protocol", "rtsp", "onvif", "vendor_api", "upload")
-    status: Mapped[str] = enum_column("source_status", "planned", "testing", "supported", "unsupported")
+    status: Mapped[str] = enum_column(
+        "source_status", "planned", "testing", "supported", "unsupported",
+        default="planned", server_default="planned",
+    )
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -142,17 +157,23 @@ class VideoAsset(Base):
     filename: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     storage_key: Mapped[str | None] = mapped_column(String(500), unique=True, index=True)
     original_name: Mapped[str | None] = mapped_column(String(255))
-    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
-    duration_s: Mapped[float | None] = mapped_column(Float)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    duration_s: Mapped[Decimal | None] = mapped_column(Numeric)
     captured_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
-    status: Mapped[str] = enum_column("video_asset_status", "queued", "processing", "ready", "failed")
+    status: Mapped[str] = enum_column(
+        "video_asset_status", "queued", "processing", "ready", "failed",
+        default="queued", server_default="queued",
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
     )
 
-    __table_args__ = (CheckConstraint("size_bytes >= 0", name="ck_video_assets_size_nonnegative"),)
+    __table_args__ = (
+        CheckConstraint("size_bytes > 0", name="ck_video_assets_size_positive"),
+        Index("ix_video_assets_status", "status"),
+    )
 
 
 class ProcessingJob(Base):
@@ -160,11 +181,18 @@ class ProcessingJob(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     video_asset_id: Mapped[UUID] = mapped_column(ForeignKey("video_assets.id"), nullable=False, index=True)
-    status: Mapped[str] = enum_column("processing_job_status", "queued", "processing", "completed", "failed")
-    progress_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = enum_column(
+        "processing_job_status", "queued", "processing", "completed", "failed",
+        default="queued", server_default="queued",
+    )
+    progress_pct: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     error_code: Mapped[str | None] = mapped_column(String(100))
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    warnings_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    warnings_json: Mapped[list[str] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=list
+    )
     requested_by_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     queued_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -174,7 +202,14 @@ class ProcessingJob(Base):
         UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False
     )
 
-    __table_args__ = (CheckConstraint("progress_pct >= 0 AND progress_pct <= 100", name="ck_processing_jobs_progress_range"),)
+    __table_args__ = (
+        CheckConstraint(
+            "progress_pct >= 0 AND progress_pct <= 100",
+            name="ck_processing_jobs_progress_range",
+        ),
+        Index("ix_processing_jobs_status", "status"),
+        Index("ix_processing_jobs_queued_at", "queued_at"),
+    )
 
 
 class WorkerTask(Base):

@@ -33,24 +33,33 @@ class JobService:
         asset = self.session.get(VideoAsset, job.video_asset_id)
         if asset is None or asset.deleted_at is not None:
             raise ApiError("evidence_unavailable", "Recorded evidence is no longer available.", 409)
-        previous_attempts = job.attempts
-        job.status = "queued"
-        job.progress_pct = 0
-        job.attempts = 0
-        job.error_code = None
-        job.completed_at = None
-        job.started_at = None
-        job.warnings_json = []
-        asset.status = "queued"
-        self.audit.record(action="processing_job.retry_requested", object_type="processing_job",
-                          object_id=str(job.id), user_id=actor.id, org_id=actor.org_id,
-                          ip=ip, details={"previous_attempts": previous_attempts})
+        retry = ProcessingJob(
+            video_asset_id=asset.id,
+            status="queued",
+            progress_pct=0,
+            requested_by_user_id=actor.id,
+        )
         try:
+            self.session.add(retry)
+            self.session.flush()
+            asset.status = "queued"
+            self.audit.record(
+                action="processing_job.retry_requested",
+                object_type="processing_job",
+                object_id=str(job.id),
+                user_id=actor.id,
+                org_id=actor.org_id,
+                ip=ip,
+                details={
+                    "previous_attempts": job.attempts,
+                    "new_job_id": str(retry.id),
+                },
+            )
             self.session.commit()
         except Exception:
             self.session.rollback()
             raise
-        return job
+        return retry
 
     @staticmethod
     def serialize(job: ProcessingJob) -> dict:

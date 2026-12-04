@@ -44,8 +44,11 @@ Failures use stable codes such as `unreadable_video`, `detector_unavailable`,
 `detector_error`, and `processing_error`. Jobs automatically return to Queued
 until `WORKER_MAX_ATTEMPTS` (default 3) is reached, then stay Failed. A
 site-authorized operator, manager, or admin can explicitly retry a Failed job
-with `POST /api/jobs/:id/retry`; that action is audited and starts a new retry
-budget. Reprocessing clears earlier detections for the same job first.
+with `POST /api/jobs/:id/retry`; that action is audited and creates a new job
+row for the same asset. The failed job and its attempts remain in history.
+Automatic worker retries continue on the same job row and increment its
+`attempts`. Reprocessing clears earlier detections for that job before adding
+new ones.
 
 If decoding ends after valid frames, the job completes with a warning. A video
 that cannot produce a readable first frame fails without creating incidents.

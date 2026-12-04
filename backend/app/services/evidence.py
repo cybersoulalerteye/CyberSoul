@@ -284,7 +284,7 @@ class EvidenceService:
             "id": str(asset.id), "site_id": str(asset.site_id),
             "source_id": str(asset.source_id) if asset.source_id else None,
             "original_name": asset.original_name, "size_bytes": asset.size_bytes,
-            "duration_s": asset.duration_s,
+            "duration_s": float(asset.duration_s) if asset.duration_s is not None else None,
             "captured_at": asset.captured_at.isoformat() if asset.captured_at else None,
             "status": asset.status, "created_at": asset.created_at.isoformat(),
         }

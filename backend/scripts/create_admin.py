@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app import create_app
 from app.extensions import db
-from app.models import AuditLog, Organisation, User
+from app.models import Organisation, User
+from app.repositories.auth import AuditRepository
 from app.services.auth import AuthService
 
 
@@ -35,14 +36,15 @@ def create_admin(organisation_name: str, email: str, password: str) -> None:
             )
             db.session.add(user)
             db.session.flush()
-            db.session.add(AuditLog(
-                org_id=organisation.id,
-                user_id=user.id,
+            AuditRepository(db.session).record(
                 action="admin_bootstrapped",
                 object_type="user",
                 object_id=str(user.id),
-                details_json={"role": "admin"},
-            ))
+                user_id=user.id,
+                org_id=organisation.id,
+                ip=None,
+                details={"role": "admin"},
+            )
             db.session.commit()
         except IntegrityError as exc:
             db.session.rollback()

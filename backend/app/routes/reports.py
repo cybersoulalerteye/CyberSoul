@@ -7,11 +7,16 @@ from uuid import UUID
 from ..errors import ApiError
 from ..extensions import db
 from ..models import Site
-from ..repositories.auth import SiteRepository, UserRepository
+from ..repositories.auth import (
+    AUDIT_ACTIONS,
+    AUDIT_OBJECT_TYPES,
+    SiteRepository,
+    UserRepository,
+)
 from ..schemas.reports import AuditFilters, ReportFilters
 from ..services.authorization import AuthorizationService
 from ..services.incidents import IncidentService
-from ..services.reports import AUDIT_ACTIONS, PAGE_SIZE, ReportService
+from ..services.reports import PAGE_SIZE, ReportService
 from .auth import require_role
 from .validation import validate_request
 
@@ -47,8 +52,11 @@ def audit_list():
     _dates(filters)
     if filters.action and filters.action not in AUDIT_ACTIONS:
         raise ApiError("validation_error", "Unknown audit action.", 422)
+    if filters.object_type and filters.object_type not in AUDIT_OBJECT_TYPES:
+        raise ApiError("validation_error", "Unknown audit object type.", 422)
     rows = _service().audit_rows(g.current_user, _allowed_sites(), user=filters.user,
-        action=filters.action, object_type=filters.object_type, start=filters.from_,
+        action=filters.action, object_type=filters.object_type, object_id=filters.object_id,
+        start=filters.from_,
         end=filters.to, site=filters.site)
     offset = (filters.page - 1) * PAGE_SIZE
     return jsonify({"entries": [_service().serialize_audit(row) for row in rows[offset:offset + PAGE_SIZE]],
@@ -62,9 +70,12 @@ def audit_export():
     _dates(filters)
     if filters.action and filters.action not in AUDIT_ACTIONS:
         raise ApiError("validation_error", "Unknown audit action.", 422)
+    if filters.object_type and filters.object_type not in AUDIT_OBJECT_TYPES:
+        raise ApiError("validation_error", "Unknown audit object type.", 422)
     service = _service()
     rows = service.audit_rows(g.current_user, _allowed_sites(), user=filters.user,
-        action=filters.action, object_type=filters.object_type, start=filters.from_,
+        action=filters.action, object_type=filters.object_type, object_id=filters.object_id,
+        start=filters.from_,
         end=filters.to, site=filters.site)
     output_rows = [[row.created_at.isoformat(), row.user_id, row.action, row.object_type,
                     row.object_id, row.details_json, row.ip] for row in rows]

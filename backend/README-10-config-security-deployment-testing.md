@@ -66,7 +66,8 @@ explicit operator attestation; it is not a production certification.
 | Private media and per-request authorization | CONFIGURED | Media requests are authenticated, site-scoped, and audited |
 | Production-grade multi-tenancy | REQUIRED | Prototype organization scoping is not certified for tenant isolation |
 | Retention and deletion | CONFIGURED | Scheduled retention purge; deletion requests need a different administrator's approval |
-| View, export, and change audit | CONFIGURED | Media view/export and deletion/purge actions are recorded |
+| View, export, and change audit | CONFIGURED | Operational and media events are recorded with append-only ORM/database guards |
+| Pilot audit database grants | REQUIRED | Runtime role must not own the table or inherit UPDATE/DELETE grants; deployment must verify privileges |
 | Backup and restore test | REQUIRED until tested | See runbook; record the verified date in `BACKUP_RESTORE_LAST_TEST` |
 | Monitoring and failure handling | REQUIRED | Retry and structured logging exist; external monitoring/alerting must be configured |
 | Human review for consequential actions | CONFIGURED | Rule processing can create incidents but does not autonomously resolve or take external action |
@@ -97,6 +98,13 @@ records each purge in the audit log, skips media with an active processing job
 or an unresolved deletion request, and logs failures. Run at least one
 retention worker for the deployment. Set `RETENTION_PURGE_INTERVAL_SECONDS` to
 the desired run interval.
+
+Audit rows are retained indefinitely by the current application, independently
+of media and detection retention. There is no audit purge API or job. Any future
+audit purge must wait for a reviewed request and write a `retention_change`
+event; do not delete audit rows manually. PostgreSQL append-only triggers are
+installed by migrations, but the pilot runtime role's grants cannot be verified
+by the application and remain `REQUIRED` in the posture endpoint.
 
 An authenticated operator, manager, or administrator submits
 `DELETE /api/evidence/{asset_id}` with a JSON `reason`. This creates a pending

@@ -3,17 +3,22 @@
 
 ## Audit log
 
-Audit rows are append-only through the ORM, and all application writes go
-through `AuditRepository.record` from a service. Route handlers do not write
-audit rows. API action names use the shared taxonomy: `view`, `export`,
+Audit rows use ordered 64-bit IDs, require an organisation, and are append-only
+through ORM guards and SQLite/PostgreSQL triggers. All application writes go
+through `AuditRepository.record` from a service; unsupported action/object
+types and sensitive details fail explicitly. API action names use the shared
+taxonomy: `view`, `export`,
 `status_change`, `assign`, `resolve`, `delete_request`, `footage_view`,
 `footage_export`, `retention_change`, `permission_change`, `login`, `logout`,
-`login_failed`, and `handover_ack`. During migration, legacy event names are
-kept in `details.legacy_action` when normalized.
+`login_failed`, and `handover_ack`. Object types are `incident`, `evidence`,
+`user`, `rule`, `source`, `site`, `org`, `handover`, and `auth`. Legacy action
+and object names are preserved in sanitized `legacy_action` and
+`legacy_object_type` details when normalized.
 
-`GET /api/audit?user=&action=&object_type=&from=&to=&site=&page=` returns up to
-100 entries per page, newest first. `from` is inclusive and `to` is exclusive;
-both must include a timezone. Site-scoped roles see entries for authorized
+`GET /api/audit?user=&action=&object_type=&object_id=&from=&to=&site=&page=`
+returns up to 100 entries per page, newest first. `from` is inclusive and `to`
+is exclusive; both must include a timezone. `object_type` plus `object_id`
+retrieves an object's history. Site-scoped roles see entries for authorized
 operational objects and their own authentication events. Admins and managers
 can see organisation events. A supplied site must be within the actor's
 authorized sites.
@@ -21,6 +26,27 @@ authorized sites.
 `GET /api/audit/export.csv` applies the same filters and authorization. CSV is
 UTF-8, RFC 4180 with CRLF rows and a stable header. The export itself is recorded
 as `export` after the filtered rows are collected.
+
+Audit details contain sanitized operational metadata. Credentials, tokens,
+contact details, public URLs, and storage paths are rejected; free-form
+deletion reasons remain on the reviewed request record and are represented in
+the audit entry by their length only. Unknown or throttled login failures with
+no account to scope them to are attached to a reserved internal
+`System Audit Events` organisation and are not returned in tenant audit views.
+
+Audit retention is separate from media and detection retention. Audit rows are
+retained indefinitely by the current application, which exceeds the one-year
+minimum. No audit purge API or job exists; the database triggers reject
+deletion. Any future purge must have a reviewed request and record
+`retention_change`. Monthly partitioning and configurable audit purging are
+not implemented.
+
+The pilot database role must be distinct from the migration/table-owner role
+and must not inherit owner privileges. Deployment should grant the runtime
+role only `SELECT`/`INSERT` on `audit_logs` (plus sequence usage) and revoke
+`UPDATE`/`DELETE`. The application cannot verify PostgreSQL role grants;
+`/api/security/posture` reports that control as `REQUIRED` until independently
+reviewed.
 
 ## Reports
 

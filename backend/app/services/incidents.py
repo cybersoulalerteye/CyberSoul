@@ -305,7 +305,13 @@ class IncidentService:
         )
         self._audit(actor, incident, "incident.status_changed", ip, {"from": previous, "to": status})
         if status == "escalated":
-            self._audit(actor, incident, "incident.escalated", ip, {"reason": note or ""})
+            self._audit(
+                actor,
+                incident,
+                "incident.escalated",
+                ip,
+                {"reason_length": len(note) if note else 0},
+            )
         self._commit()
         return incident
 
@@ -334,13 +340,19 @@ class IncidentService:
         incident.review_label = review_label
         payload = {"from": previous, "to": review_label,
                    "related_incident_id": related.short_code if related else None, "note": note}
+        audit_payload = {
+            "from": previous,
+            "to": review_label,
+            "related_incident_id": related.short_code if related else None,
+            "note_length": len(note) if note else 0,
+        }
         self._action(
             actor, incident, "labeled", payload,
             from_value=previous, to_value=review_label,
         )
         if related is not None:
             self._link_related(incident, related)
-        self._audit(actor, incident, "incident.labeled", ip, payload)
+        self._audit(actor, incident, "incident.labeled", ip, audit_payload)
         self._commit()
         return incident
 

@@ -58,7 +58,12 @@ def security_posture() -> dict:
         {
             "id": "audit_events",
             "status": "CONFIGURED",
-            "details": "Media view/export and deletion actions are written to append-only audit rows.",
+            "details": "Audit events use constrained, append-only rows and record view, export, and change activity.",
+        },
+        {
+            "id": "audit_db_privileges",
+            "status": "REQUIRED",
+            "details": "Pilot runtime-role UPDATE/DELETE grants must be revoked and verified separately from database triggers.",
         },
         {
             "id": "backup_restore",

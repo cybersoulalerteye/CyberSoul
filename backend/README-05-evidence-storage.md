@@ -6,7 +6,8 @@
 Accept recorded video uploads, store them under generated private keys, and
 check the user's organisation and site access before returning any media.
 Uploads create queued asset and job records. They do not claim processing or
-detection success. Live RTSP/ONVIF ingestion is not implemented.
+detection success. Boundary: "Recorded evidence upload only. Live RTSP/ONVIF
+ingestion is not implemented."
 
 ## Endpoints
 
@@ -37,7 +38,7 @@ and thumbnail requests record `footage_view`.
   request with a small bounded allowance for form fields and headers.
 - Only `.mp4`, `.mov`, and `.webm` are accepted. The extension and container
   signature must agree; the client-provided MIME type is ignored.
-- Empty files, null bytes, path components, double extensions, unsupported
+- Empty files, null bytes, path components, any multiple extensions, unsupported
   extensions, mismatched signatures, and files over the configured limit are
   rejected. Size is measured on the seekable upload stream before copying.
 - The original name is reduced to a safe basename and capped at 255 characters.

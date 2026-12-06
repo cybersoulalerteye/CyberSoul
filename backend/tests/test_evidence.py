@@ -123,6 +123,23 @@ def test_disguised_upload_is_rejected_without_database_rows(evidence_app):
         assert db.session.query(ProcessingJob).count() == 0
 
 
+def test_double_extension_upload_is_rejected(evidence_app):
+    user_id, _org_id, site_id, _other_site = create_operator(evidence_app)
+    client = evidence_app.test_client()
+    sign_in(client, user_id)
+
+    response = client.post("/api/evidence", data={
+        "site_id": str(site_id),
+        "file": (BytesIO(MP4_HEADER), "camera.archive.mp4"),
+    }, content_type="multipart/form-data")
+
+    assert response.status_code == 415
+    assert response.get_json()["error"]["code"] == "invalid_filename"
+    with evidence_app.app_context():
+        assert db.session.query(VideoAsset).count() == 0
+        assert db.session.query(ProcessingJob).count() == 0
+
+
 def test_per_file_upload_limit_is_enforced(evidence_app):
     user_id, _org_id, site_id, _other_site = create_operator(evidence_app)
     client = evidence_app.test_client()

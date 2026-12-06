@@ -29,10 +29,6 @@ from .media_deletion import remove_asset_media
 from .incidents import IncidentService
 
 ALLOWED_EXTENSIONS = {"mp4", "mov", "webm"}
-BLOCKED_DOUBLE_SUFFIXES = {
-    ".bat", ".cmd", ".com", ".dll", ".exe", ".htm", ".html",
-    ".js", ".php", ".py", ".scr", ".sh", ".svg",
-}
 
 
 class EvidenceService:
@@ -308,8 +304,7 @@ class EvidenceService:
         if not safe_name or extension[1:] not in ALLOWED_EXTENSIONS:
             raise ApiError("unsupported_media_type", "Allowed file types are mp4, mov, and webm.", 415)
         suffixes = [suffix.lower() for suffix in Path(safe_name).suffixes]
-        if any(suffix in ALLOWED_EXTENSIONS or suffix in BLOCKED_DOUBLE_SUFFIXES
-               for suffix in suffixes[:-1]):
+        if len(suffixes) > 1:
             raise ApiError("invalid_filename", "Double extensions are not allowed.", 415)
         return safe_name, extension[1:]
 

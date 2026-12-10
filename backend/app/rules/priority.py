@@ -1,7 +1,9 @@
 """Rule selection and explainable rule-based priority computation."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, time
+from typing import Any, NotRequired, TypedDict
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from uuid import UUID
 
@@ -112,6 +114,18 @@ def detection_center(bbox: dict) -> tuple[float, float] | None:
     return None
 
 
+class TrackedDetection(TypedDict):
+    """Contract from ML tracking output into rule evaluation for one video asset."""
+
+    label: str
+    confidence: float | None
+    bbox: dict[str, Any]
+    frame_ts_s: float
+    tracker_id: str | None
+    id: NotRequired[str]
+    bbox_json: NotRequired[dict[str, Any]]
+
+
 @dataclass(frozen=True)
 class IncidentCandidate:
     tracker_id: str
@@ -124,22 +138,24 @@ class IncidentCandidate:
     detection_ids: list[str]
 
 
-def evaluate_detections(rule: Rule, detections: list[dict], *, at: datetime | None = None,
+def evaluate_detections(rule: Rule, detections: Sequence[TrackedDetection | dict[str, Any]], *,
+                        at: datetime | None = None,
                         timezone_name: str = "UTC") -> list[IncidentCandidate]:
     """Group qualifying in-zone detections into one candidate per track."""
     polygon_data = (rule.zone_json or {}).get("polygon", [])
     polygon = [(float(point["x"]), float(point["y"])) if isinstance(point, dict)
                else (float(point[0]), float(point[1])) for point in polygon_data]
-    groups: dict[str, list[dict]] = {}
+    groups: dict[str, list[dict[str, Any]]] = {}
     # Untracked detections are associated by label + IoU/time, rather than per-frame.
-    anonymous: list[list[dict]] = []
+    anonymous: list[list[dict[str, Any]]] = []
     for detection in sorted(detections, key=lambda row: float(row.get("frame_ts_s", 0))):
         center = detection_center(detection.get("bbox_json") or detection.get("bbox") or {})
         if detection.get("label") != "person" or center is None or not point_in_polygon(center, polygon):
             continue
-        tracker = detection.get("tracker_id")
+        tracker_raw = detection.get("tracker_id")
+        tracker = str(tracker_raw).strip() if tracker_raw is not None else ""
         if tracker:
-            groups.setdefault(str(tracker), []).append(detection)
+            groups.setdefault(tracker, []).append(dict(detection))
             continue
         bbox = detection.get("bbox_json") or detection.get("bbox") or {}
         matched = None

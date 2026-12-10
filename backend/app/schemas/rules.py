@@ -116,6 +116,7 @@ class RulePatch(BaseModel):
 
 class DetectionSample(BaseModel):
     label: str = Field(min_length=1, max_length=100)
+    confidence: float | None = Field(default=None, ge=0, le=1)
     tracker_id: str | None = Field(default=None, max_length=100)
     frame_ts_s: float = Field(ge=0)
     bbox: dict

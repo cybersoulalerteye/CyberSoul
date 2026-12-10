@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..errors import ApiError
 from ..models import Detection, ProcessingJob, Site, User, VideoAsset
-from ..rules.priority import PriorityRuleEngine, evaluate_detections
+from ..rules.priority import PriorityRuleEngine, TrackedDetection, evaluate_detections
 from .incidents import IncidentService
 
 
@@ -38,11 +38,19 @@ class RuleEvaluationService:
             .where(Detection.video_asset_id == asset.id, ProcessingJob.status == "completed")
             .order_by(Detection.frame_ts_s)
         ))
-        sample = [{"id": str(row.id), "label": row.label, "tracker_id": row.tracker_id,
-                   "frame_ts_s": float(row.frame_ts_s), "bbox_json": row.bbox_json}
-                  for row in rows]
-        candidates = evaluate_detections(rule, sample, at=asset.captured_at,
-                                        timezone_name=site.timezone)
+        tracked_detections: list[TrackedDetection] = [
+            {
+                "id": str(row.id),
+                "label": row.label,
+                "confidence": float(row.confidence) if row.confidence is not None else None,
+                "bbox": row.bbox_json,
+                "frame_ts_s": float(row.frame_ts_s),
+                "tracker_id": row.tracker_id,
+            }
+            for row in rows
+        ]
+        candidates = evaluate_detections(rule, tracked_detections, at=asset.captured_at,
+                                         timezone_name=site.timezone)
         incidents = IncidentService(self.session)
         results = []
         for candidate in candidates:

@@ -45,16 +45,26 @@ recomputed for later reads. Detector confidence is never a factor.
 
 ## Evaluation
 
-`app.rules.priority.evaluate_detections` accepts recorded detections ordered by
-frame timestamp. It checks the detection center against the polygon, requires
-the `person` label for this event type, associates tracked rows by tracker ID,
-and associates untracked boxes with IoU/time matching. It emits at most one
-candidate per qualifying track within the configured cooldown grouping window
-(with a 30-second minimum matching the incident dedupe window). Candidates below
-the configured persistence threshold are omitted. The preview route accepts
-normalized `bbox` objects (`x,y,w,h`, `x1,y1,x2,y2`,
-`left,top,width,height`, or `center_x,center_y`) and returns the same candidate
-explanations without creating incidents. Persisted detections use `x,y,w,h`.
+`app.rules.priority.evaluate_detections` accepts `list[TrackedDetection]`
+(`{label, confidence, bbox, frame_ts_s, tracker_id}`) for one recorded asset,
+ordered by `frame_ts_s`, without importing detector or YOLO modules. The ML
+module provides detection context only and never creates incidents or decides
+priority or false-positive disposition.
+
+`evaluate_detections` checks the detection center against the polygon, requires
+the `person` label for this event type, associates tracked rows by `tracker_id`,
+and associates untracked boxes with IoU/time matching. It emits zero or one
+incident candidate per qualifying track within the configured `cooldown_s`
+grouping window (with a 30-second minimum matching the incident dedupe window).
+Candidates below the configured `persistence_s` threshold are omitted, and an
+empty detection list validly emits zero candidates. Detector confidence is
+filtered at the detector boundary (`DETECTOR_CONFIDENCE` / `DETECTOR_CONF`),
+stored on `detections`, and never read as a rule threshold or priority factor.
+False-positive incidents remain expected downstream review items that operators
+label `false_positive`. The preview route accepts normalized `bbox` objects
+(`x,y,w,h`, `x1,y1,x2,y2`, `left,top,width,height`, or `center_x,center_y`)
+with optional `confidence` and returns the same candidate explanations without
+creating incidents. Persisted detections use `x,y,w,h`.
 
 The incident lifecycle service uses the selected enabled rule and records a
 human-readable `priority_reason`. Priority uses rule configuration, restricted

@@ -456,16 +456,20 @@ class SimpleIoUTracker:
         output = []
         for detection in detections:
             box = detection.get("bbox", {})
-            match, best = None, self.threshold
-            for track_id, (label, prior_box, last_seen) in self.tracks.items():
-                if track_id in assigned or label != detection.get("label") or self.frame_index - last_seen > self.max_gap_frames:
-                    continue
-                overlap = _iou(box, prior_box)
-                if overlap >= best:
-                    match, best = track_id, overlap
-            if match is None:
-                match = f"track-{self.next_id}"
-                self.next_id += 1
+            existing_id = detection.get("tracker_id")
+            if isinstance(existing_id, str) and existing_id.strip():
+                match = existing_id.strip()
+            else:
+                match, best = None, self.threshold
+                for track_id, (label, prior_box, last_seen) in self.tracks.items():
+                    if track_id in assigned or label != detection.get("label") or self.frame_index - last_seen > self.max_gap_frames:
+                        continue
+                    overlap = _iou(box, prior_box)
+                    if overlap >= best:
+                        match, best = track_id, overlap
+                if match is None:
+                    match = f"track-{self.next_id}"
+                    self.next_id += 1
             assigned.add(match)
             self.tracks[match] = (str(detection.get("label", "unknown")), box, self.frame_index)
             output.append({**detection, "tracker_id": match})

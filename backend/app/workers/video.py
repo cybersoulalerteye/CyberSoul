@@ -38,7 +38,8 @@ class VideoJobWorker:
     """Claim and process one queued job at a time on this worker instance."""
 
     def __init__(self, session: Session, storage: EvidenceStorage, *, detector_backend: str = "stub",
-                 detector_model_path: str | None = None, detector_conf: float = 0.25,
+                 detector_model_path: str | None = None, detector_fixture_path: str | None = None,
+                 detector_conf: float = 0.25,
                  detector_device: str = "cpu", detector_imgsz: int = 640, sample_fps: float = 2,
                  tracker_backend: str = "none",
                  max_attempts: int = 3, progress_every: int = 10,
@@ -47,6 +48,7 @@ class VideoJobWorker:
         self.storage = storage
         self.detector_backend = detector_backend
         self.detector_model_path = detector_model_path
+        self.detector_fixture_path = detector_fixture_path
         self.detector_conf = detector_conf
         self.detector_device = detector_device
         self.detector_imgsz = detector_imgsz
@@ -174,7 +176,9 @@ class VideoJobWorker:
                     if frame_index % stride == 0:
                         sampled_frames += 1
                         try:
-                            raw_detections = self._validate_detections(detector.detect(frame))
+                            raw_detections = self._validate_detections(
+                                detector.detect(frame, frame_index / fps)
+                            )
                             detector_successes += 1
                         except Exception as exc:
                             detector_errors += 1
@@ -288,7 +292,7 @@ class VideoJobWorker:
             return self._detector_instance
         try:
             if self.detector_backend == "stub":
-                self._detector_instance = StubDetector()
+                self._detector_instance = StubDetector(self.detector_fixture_path)
             elif self.detector_backend == "yolo":
                 self._detector_instance = YoloDetector(
                     self.detector_model_path, conf=self.detector_conf,
@@ -317,8 +321,15 @@ class VideoJobWorker:
             x1, y1, x2, y2 = (float(bbox[key]) for key in ("x1", "y1", "x2", "y2"))
             if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
                 continue
-            result.append({"label": label[:100], "confidence": confidence,
-                           "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}})
+            detection = {
+                "label": label[:100],
+                "confidence": confidence,
+                "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+            }
+            tracker_id = item.get("tracker_id")
+            if isinstance(tracker_id, str) and tracker_id.strip() and len(tracker_id) <= 100:
+                detection["tracker_id"] = tracker_id
+            result.append(detection)
         return result
 
     def _update_progress(self, job_id: UUID, frame_index: int, total_frames: int) -> None:
@@ -379,6 +390,7 @@ def run_worker_loop(app, worker_number: int, stop: Event) -> None:
             db.session, app.extensions["evidence_storage"],
             detector_backend=app.config["DETECTOR_BACKEND"],
             detector_model_path=app.config.get("DETECTOR_MODEL_PATH"),
+            detector_fixture_path=app.config.get("DETECTOR_FIXTURE_PATH"),
             detector_conf=app.config["DETECTOR_CONF"],
             detector_device=app.config["DETECTOR_DEVICE"],
             detector_imgsz=app.config["DETECTOR_IMGSZ"],

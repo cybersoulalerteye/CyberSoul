@@ -46,6 +46,7 @@ class BaseConfig:
     MAX_UPLOAD_MB = _integer("MAX_UPLOAD_MB", 250)
     DETECTOR_BACKEND = os.environ.get("DETECTOR_BACKEND", "stub").lower()
     DETECTOR_MODEL_PATH = os.environ.get("DETECTOR_MODEL_PATH") or None
+    DETECTOR_FIXTURE_PATH = os.environ.get("DETECTOR_FIXTURE_PATH") or None
     DETECTOR_CONF = _number(
         "DETECTOR_CONFIDENCE",
         _number("DETECTOR_CONF", 0.25),

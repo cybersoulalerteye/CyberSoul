@@ -1,5 +1,6 @@
 """Unit checks for the YOLO adapter contract and stable label mapping."""
 
+import json
 import sys
 from types import SimpleNamespace
 
@@ -66,7 +67,12 @@ def test_yolo_adapter_matches_stub_contract_and_warms_up(tmp_path, monkeypatch):
     detector = YoloDetector(str(model_file), conf=0.35, device="cpu", imgsz=320)
     frame = np.zeros((100, 200, 3), dtype=np.uint8)
     detections = detector.detect(frame)
-    stub_result = StubDetector().detect(frame)
+    fixture_path = tmp_path / "events.json"
+    fixture_path.write_text(json.dumps([{
+        "frame_ts_s": 0.0, "label": "person", "confidence": 0.91,
+        "bbox": {"x": 0.1, "y": 0.2, "w": 0.4, "h": 0.6},
+    }]), encoding="utf-8")
+    stub_result = StubDetector(fixture_path).detect(frame)
 
     assert len(_FakeYolo.instance.calls) == 2  # warm-up and the requested frame
     assert _FakeYolo.instance.calls[0][1] == {
@@ -77,6 +83,58 @@ def test_yolo_adapter_matches_stub_contract_and_warms_up(tmp_path, monkeypatch):
     assert detections[0]["bbox"] == {"x1": 0.05, "y1": 0.2, "x2": 0.55, "y2": 0.8}
     assert all(0 <= coordinate <= 1 for item in detections
                for coordinate in item["bbox"].values())
+
+
+def test_stub_detector_looks_up_and_interpolates_fixture_events(tmp_path):
+    fixture_path = tmp_path / "events.json"
+    fixture_path.write_text(json.dumps([
+        {
+            "frame_ts_s": 1.0,
+            "label": "person",
+            "confidence": 0.8,
+            "bbox": {"x": 0.2, "y": 0.1, "w": 0.2, "h": 0.6},
+            "tracker_id": "t1",
+        },
+        {
+            "frame_ts_s": 3.0,
+            "label": "person",
+            "confidence": 1.0,
+            "bbox": {"x": 0.4, "y": 0.3, "w": 0.2, "h": 0.6},
+            "tracker_id": "t1",
+        },
+    ]), encoding="utf-8")
+    detector = StubDetector(fixture_path)
+
+    looked_up = detector.detect(None, 1.0)
+    interpolated = detector.detect(None, 2.0)
+
+    assert looked_up[0]["bbox"] == {"x1": 0.2, "y1": 0.1, "x2": 0.4, "y2": 0.7}
+    assert looked_up[0]["tracker_id"] == "t1"
+    assert interpolated[0]["label"] == "person"
+    assert interpolated[0]["confidence"] == pytest.approx(0.9)
+    assert list(interpolated[0]["bbox"].values()) == pytest.approx(
+        [0.3, 0.2, 0.5, 0.8]
+    )
+    assert interpolated[0]["tracker_id"] == "t1"
+    assert detector.detect(None, 2.0) == interpolated
+    looked_up[0]["bbox"]["x1"] = 0.9
+    assert detector.detect(None, 1.0)[0]["bbox"]["x1"] == 0.2
+
+
+def test_stub_detector_returns_empty_without_a_matching_fixture_event(tmp_path):
+    empty_fixture = tmp_path / "empty.json"
+    empty_fixture.write_text("[]", encoding="utf-8")
+
+    assert StubDetector().detect(None) == []
+    assert StubDetector(empty_fixture).detect(None, 0) == []
+
+
+def test_stub_detector_rejects_invalid_fixture(tmp_path):
+    fixture_path = tmp_path / "invalid.json"
+    fixture_path.write_text('{"events": []}', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="JSON array"):
+        StubDetector(fixture_path)
 
 
 def test_yolo_adapter_rejects_invalid_frame_before_inference(tmp_path, monkeypatch):

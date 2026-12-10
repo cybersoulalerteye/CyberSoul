@@ -1,7 +1,9 @@
 """Interfaces for recorded-frame detection and object tracking backends."""
 
 from collections.abc import Sequence
+import json
 import logging
+import math
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -38,7 +40,7 @@ def normalize_label(label: str) -> str | None:
 
 
 class DetectorAdapter(Protocol):
-    def detect(self, frame: Any) -> Sequence[dict[str, Any]]:
+    def detect(self, frame: Any, frame_ts_s: float = 0.0) -> Sequence[dict[str, Any]]:
         """Return raw detections for a decoded recorded-video frame."""
         ...
 
@@ -51,12 +53,111 @@ class TrackingAdapter(Protocol):
 
 
 class StubDetector:
-    """Deterministic development detector; emits one normalized person box per frame."""
+    """Deterministic fixture-backed detector for development and tests."""
 
-    def detect(self, frame: Any) -> Sequence[dict[str, Any]]:
+    def __init__(self, fixture_path: str | Path | None = None) -> None:
+        self._events: dict[float, list[dict[str, Any]]] = {}
+        if fixture_path is not None and str(fixture_path).strip():
+            path = Path(fixture_path).expanduser()
+            try:
+                fixture = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ValueError("Stub detector fixture could not be read") from exc
+            self._events = self._parse_fixture(fixture)
+
+    @staticmethod
+    def _parse_fixture(fixture: Any) -> dict[float, list[dict[str, Any]]]:
+        if not isinstance(fixture, list):
+            raise ValueError("Stub detector fixture must be a JSON array")
+        events: dict[float, list[dict[str, Any]]] = {}
+        for item in fixture:
+            if not isinstance(item, dict):
+                raise ValueError("Stub detector fixture entries must be objects")
+            try:
+                timestamp = float(item["frame_ts_s"])
+                confidence = float(item["confidence"])
+                label = normalize_label(item["label"])
+                bbox = item["bbox"]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Stub detector fixture entry is invalid") from exc
+            if (not math.isfinite(timestamp) or timestamp < 0
+                    or not math.isfinite(confidence) or not 0 <= confidence <= 1):
+                raise ValueError("Stub detector fixture timestamp or confidence is invalid")
+            if label is None or not isinstance(bbox, dict):
+                raise ValueError("Stub detector fixture label or bbox is invalid")
+            try:
+                if {"x", "y", "w", "h"}.issubset(bbox):
+                    x1, y1 = float(bbox["x"]), float(bbox["y"])
+                    x2, y2 = x1 + float(bbox["w"]), y1 + float(bbox["h"])
+                else:
+                    x1, y1, x2, y2 = (
+                        float(bbox[key]) for key in ("x1", "y1", "x2", "y2")
+                    )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Stub detector fixture bbox is invalid") from exc
+            if not all(math.isfinite(value) for value in (x1, y1, x2, y2)):
+                raise ValueError("Stub detector fixture bbox must be finite")
+            if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+                raise ValueError("Stub detector fixture bbox must be normalized")
+            tracker_id = item.get("tracker_id")
+            if tracker_id is not None and (
+                not isinstance(tracker_id, str) or not tracker_id.strip()
+                or len(tracker_id) > 100
+            ):
+                raise ValueError("Stub detector fixture tracker_id is invalid")
+            detection = {
+                "label": label,
+                "confidence": confidence,
+                "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+            }
+            if tracker_id is not None:
+                detection["tracker_id"] = tracker_id
+            events.setdefault(timestamp, []).append(detection)
+        return events
+
+    def detect(self, frame: Any, frame_ts_s: float = 0.0) -> Sequence[dict[str, Any]]:
         del frame
-        return [{"label": "person", "confidence": 0.99,
-                 "bbox": {"x1": 0.45, "y1": 0.35, "x2": 0.55, "y2": 0.85}}]
+        timestamp = float(frame_ts_s)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("Frame timestamp must be finite and non-negative")
+        matching_timestamp = next(
+            (value for value in self._events if math.isclose(timestamp, value, abs_tol=1e-6)),
+            None,
+        )
+        if matching_timestamp is not None:
+            return [
+                dict(item, bbox=dict(item["bbox"]))
+                for item in self._events[matching_timestamp]
+            ]
+        earlier = [value for value in self._events if value < timestamp]
+        later = [value for value in self._events if value > timestamp]
+        if not earlier or not later:
+            return []
+        start, end = max(earlier), min(later)
+        left_by_id = {
+            (item["tracker_id"], item["label"]): item
+            for item in self._events[start] if "tracker_id" in item
+        }
+        ratio = (timestamp - start) / (end - start)
+        interpolated = []
+        for right in self._events[end]:
+            key = (right.get("tracker_id"), right["label"])
+            left = left_by_id.get(key) if key[0] is not None else None
+            if left is None:
+                continue
+            bbox = {
+                coordinate: left["bbox"][coordinate]
+                + (right["bbox"][coordinate] - left["bbox"][coordinate]) * ratio
+                for coordinate in ("x1", "y1", "x2", "y2")
+            }
+            interpolated.append({
+                "label": left["label"],
+                "confidence": left["confidence"]
+                + (right["confidence"] - left["confidence"]) * ratio,
+                "bbox": bbox,
+                "tracker_id": key[0],
+            })
+        return interpolated
 
 
 class YoloDetector:
@@ -87,7 +188,8 @@ class YoloDetector:
         warmup = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
         self.model.predict(warmup, conf=conf, device=self.device, imgsz=imgsz, verbose=False)
 
-    def detect(self, frame: Any) -> Sequence[dict[str, Any]]:
+    def detect(self, frame: Any, frame_ts_s: float = 0.0) -> Sequence[dict[str, Any]]:
+        del frame_ts_s
         shape = getattr(frame, "shape", None)
         if (shape is None or len(shape) != 3 or shape[0] <= 0 or shape[1] <= 0
                 or shape[2] != 3 or str(getattr(frame, "dtype", "")) != "uint8"):

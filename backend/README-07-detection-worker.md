@@ -20,10 +20,15 @@ worker heartbeat.
 
 The worker opens each asset through the private evidence storage adapter and
 copies it into a short-lived private temporary file for OpenCV. Frames are
-sampled at `WORKER_SAMPLE_FPS` (default 2). `DETECTOR_BACKEND=stub` returns a
-deterministic normalized person box for development. `DETECTOR_BACKEND=yolo`
-loads `DETECTOR_MODEL_PATH` using the optional Ultralytics dependency. A simple
-IoU tracker assigns per-asset track IDs. Detections are batch inserted with
+sampled at `WORKER_SAMPLE_FPS` (default 2). `DETECTOR_BACKEND=stub` performs
+deterministic fixture lookup; without a matching fixture event it returns no
+detections. Set `DETECTOR_FIXTURE_PATH` to a JSON array containing `frame_ts_s`,
+normalized `bbox`, stable `label`, `confidence`, and optional `tracker_id`
+values. Fixture values are synthetic test inputs, not performance evidence.
+Matching tracker IDs are linearly interpolated between neighboring fixture
+timestamps. `DETECTOR_BACKEND=yolo` loads `DETECTOR_MODEL_PATH` using
+the optional Ultralytics dependency. `TRACKER_BACKEND=none` is the default;
+`bytetrack` is not available in this baseline. Detections are batch inserted with
 raw detector confidence as context only; confidence never contributes to
 incident priority.
 

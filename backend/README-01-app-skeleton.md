@@ -76,6 +76,7 @@ Copy `.env.example` to `.env` for local development. `.env` is ignored by Git.
 | `MAX_UPLOAD_MB` | `250` | Per-file upload limit; enforced while accepting the upload |
 | `DETECTOR_BACKEND` | `stub` | `stub` or `yolo` |
 | `DETECTOR_MODEL_PATH` | Empty | Model path used by a configured detector adapter |
+| `DETECTOR_FIXTURE_PATH` | Empty | Optional timestamped JSON fixture for the stub detector |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `APP_VERSION` | `0.1.0` | Version returned by the health endpoint |
 

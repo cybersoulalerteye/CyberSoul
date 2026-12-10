@@ -20,12 +20,13 @@ Ultralytics applies its letterbox resize to `imgsz`; output boxes are normalized
 against the original input dimensions. Exported static models can have fixed
 input sizes, so validate their configuration on the target runtime.
 
-Known model classes normalize to `person`, `vehicle`, or `other`. The known
-vehicle group includes common transport categories; recognized remaining COCO
-classes map to `other`. Unknown class names are dropped and counted in worker
-logs. Confidence remains detection context and is never used to calculate
-incident priority. The restricted-zone rule still requires human review
-downstream.
+YOLO output retains only `person` and common vehicle categories (`bicycle`,
+`car`, `motorcycle`, `bus`, `truck`, and related transport classes). All other
+and unknown classes are dropped and counted in worker logs. The shared label
+normalizer also supports `other` for fixtures and evaluation annotations, but
+the YOLO adapter does not emit that category. Confidence remains detection
+context and is never used to calculate incident priority. The restricted-zone
+rule still requires human review downstream.
 
 Ultralytics supports exporting local weights, for example:
 
@@ -37,9 +38,10 @@ model.export(format="onnx")
 model.export(format="openvino")
 ```
 
-Install the runtime matching the chosen export and target machine. Record model
-version, export settings, device, image size, and confidence threshold when
-comparing deployments. An adapter that loads a model does not establish
+Install the matching ONNX Runtime or OpenVINO runtime for the chosen export and
+target machine. Record model version, export settings, device, image size, and
+confidence threshold when comparing deployments. The offline evaluation report
+records inference FPS. An adapter that loads a model does not establish
 production performance.
 
 ## Offline labelled-video evaluation

@@ -161,7 +161,7 @@ class StubDetector:
 
 
 class YoloDetector:
-    """Ultralytics adapter with a stable label set and normalized boxes."""
+    """Ultralytics adapter that returns normalized person/vehicle boxes."""
 
     def __init__(self, model_path: str, conf: float = 0.25, device: str = "cpu",
                  imgsz: int = 640) -> None:
@@ -205,7 +205,7 @@ class YoloDetector:
             names = result.names
             class_name = names.get(class_id) if isinstance(names, dict) else names[class_id]
             label = normalize_label(str(class_name))
-            if label is None:
+            if label not in {"person", "vehicle"}:
                 dropped += 1
                 continue
             detections.append({
@@ -215,7 +215,7 @@ class YoloDetector:
                          "x2": max(0.0, min(1.0, x2 / width)), "y2": max(0.0, min(1.0, y2 / height))},
             })
         if dropped:
-            logger.info("detector_unknown_classes_dropped", extra={"count": dropped})
+            logger.info("detector_non_target_classes_dropped", extra={"count": dropped})
         return detections
 
 

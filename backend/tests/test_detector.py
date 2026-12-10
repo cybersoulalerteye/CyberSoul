@@ -1,6 +1,7 @@
 """Unit checks for the YOLO adapter contract and stable label mapping."""
 
 import json
+import logging
 import sys
 from types import SimpleNamespace
 
@@ -59,7 +60,8 @@ def test_normalize_label(input_label, expected):
     assert normalize_label(input_label) == expected
 
 
-def test_yolo_adapter_matches_stub_contract_and_warms_up(tmp_path, monkeypatch):
+def test_yolo_adapter_matches_stub_contract_and_warms_up(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="app.detection.adapters")
     model_file = tmp_path / "detector.onnx"
     model_file.write_bytes(b"test model placeholder")
     monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=_FakeYolo))
@@ -79,10 +81,15 @@ def test_yolo_adapter_matches_stub_contract_and_warms_up(tmp_path, monkeypatch):
         "conf": 0.35, "device": "cpu", "imgsz": 320, "verbose": False,
     }
     assert {"label", "confidence", "bbox"} == set(stub_result[0]) == set(detections[0])
-    assert [item["label"] for item in detections] == ["person", "vehicle", "other"]
+    assert [item["label"] for item in detections] == ["person", "vehicle"]
     assert detections[0]["bbox"] == {"x1": 0.05, "y1": 0.2, "x2": 0.55, "y2": 0.8}
     assert all(0 <= coordinate <= 1 for item in detections
                for coordinate in item["bbox"].values())
+    dropped_log = next(
+        record for record in caplog.records
+        if record.message == "detector_non_target_classes_dropped"
+    )
+    assert dropped_log.count == 2
 
 
 def test_stub_detector_looks_up_and_interpolates_fixture_events(tmp_path):

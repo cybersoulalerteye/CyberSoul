@@ -15,7 +15,11 @@ from uuid import UUID
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from ..detection.adapters import SimpleIoUTracker, StubDetector, YoloDetector
+from ..detection.adapters import (
+    NoOpTracker,
+    StubDetector,
+    YoloDetector,
+)
 from ..models import Detection, ProcessingJob, Site, User, VideoAsset, WorkerHeartbeat
 from ..repositories.auth import AuditRepository
 from ..services.rule_evaluation import RuleEvaluationService
@@ -36,6 +40,7 @@ class VideoJobWorker:
     def __init__(self, session: Session, storage: EvidenceStorage, *, detector_backend: str = "stub",
                  detector_model_path: str | None = None, detector_conf: float = 0.25,
                  detector_device: str = "cpu", detector_imgsz: int = 640, sample_fps: float = 2,
+                 tracker_backend: str = "none",
                  max_attempts: int = 3, progress_every: int = 10,
                  worker_id: str | None = None) -> None:
         self.session = session
@@ -45,11 +50,13 @@ class VideoJobWorker:
         self.detector_conf = detector_conf
         self.detector_device = detector_device
         self.detector_imgsz = detector_imgsz
+        self.tracker_backend = tracker_backend
         self.sample_fps = sample_fps
         self.max_attempts = max_attempts
         self.progress_every = max(1, progress_every)
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
         self._detector_instance = None
+        self._tracker_instance = None
         if sample_fps <= 0 or max_attempts < 1:
             raise ValueError("Worker sample rate and max attempts must be positive")
 
@@ -117,7 +124,7 @@ class VideoJobWorker:
         self.session.execute(delete(Detection).where(Detection.processing_job_id == job.id))
         self.session.commit()
         detector = self._detector()
-        tracker = SimpleIoUTracker()
+        tracker = self._tracker()
         extension = Path(asset.filename).suffix.lower()
         if extension not in {".mp4", ".mov", ".webm"}:
             raise WorkerFailure("unsupported_video")
@@ -176,7 +183,7 @@ class VideoJobWorker:
                                                                             "frame_ts_s": frame_index / fps,
                                                                             "error_type": type(exc).__name__})
                             raw_detections = []
-                        tracked = tracker.update(raw_detections)
+                        tracked = tracker.update(raw_detections, frame)
                         for item in tracked:
                             box = item["bbox"]
                             batch.append(Detection(
@@ -262,6 +269,19 @@ class VideoJobWorker:
                                                          "incidents_created": incidents_created,
                                                          "warnings": sorted(warnings),
                                                          "worker_id": self.worker_id})
+
+    def _tracker(self):
+        if self._tracker_instance is not None:
+            return self._tracker_instance
+        if self.tracker_backend == "none":
+            self._tracker_instance = NoOpTracker()
+        elif self.tracker_backend == "bytetrack":
+            # ByteTrack is not implemented in this baseline. Keep tracking opt-in
+            # explicit so no prototype tracker is misrepresented as ByteTrack.
+            raise WorkerFailure("tracker_unavailable")
+        else:
+            raise WorkerFailure("tracker_unavailable")
+        return self._tracker_instance
 
     def _detector(self):
         if self._detector_instance is not None:
@@ -362,6 +382,7 @@ def run_worker_loop(app, worker_number: int, stop: Event) -> None:
             detector_conf=app.config["DETECTOR_CONF"],
             detector_device=app.config["DETECTOR_DEVICE"],
             detector_imgsz=app.config["DETECTOR_IMGSZ"],
+            tracker_backend=app.config["TRACKER_BACKEND"],
             sample_fps=app.config["WORKER_SAMPLE_FPS"],
             max_attempts=app.config["WORKER_MAX_ATTEMPTS"],
             progress_every=app.config["WORKER_PROGRESS_EVERY"],

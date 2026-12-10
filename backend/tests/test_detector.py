@@ -6,7 +6,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from app.detection.adapters import StubDetector, YoloDetector, normalize_label
+from app.detection.adapters import (
+    NoOpTracker,
+    StubDetector,
+    YoloDetector,
+    normalize_label,
+)
 
 
 class _TensorValue:
@@ -83,3 +88,10 @@ def test_yolo_adapter_rejects_invalid_frame_before_inference(tmp_path, monkeypat
     with pytest.raises(ValueError, match="uint8 BGR"):
         detector.detect(np.zeros((10, 10), dtype=np.uint8))
     assert len(_FakeYolo.instance.calls) == 1  # warm-up only
+
+
+def test_noop_tracker_preserves_detector_contract():
+    detections = [{"label": "person", "confidence": 0.9,
+                   "bbox": {"x1": 0.1, "y1": 0.1, "x2": 0.2, "y2": 0.8}}]
+
+    assert NoOpTracker().update(detections, np.zeros((10, 10, 3), dtype=np.uint8)) == detections

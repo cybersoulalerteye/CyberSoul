@@ -44,7 +44,8 @@ class DetectorAdapter(Protocol):
 
 
 class TrackingAdapter(Protocol):
-    def update(self, detections: Sequence[dict[str, Any]]) -> Sequence[dict[str, Any]]:
+    def update(self, detections: Sequence[dict[str, Any]],
+               frame: Any | None = None) -> Sequence[dict[str, Any]]:
         """Associate detections across recorded frames."""
         ...
 
@@ -116,6 +117,15 @@ class YoloDetector:
         return detections
 
 
+class NoOpTracker:
+    """Pass detections through unchanged when tracking is disabled."""
+
+    def update(self, detections: Sequence[dict[str, Any]],
+               frame: Any | None = None) -> Sequence[dict[str, Any]]:
+        del frame
+        return detections
+
+
 class SimpleIoUTracker:
     """Small deterministic IoU tracker suitable for the single-worker prototype."""
 
@@ -126,7 +136,9 @@ class SimpleIoUTracker:
         self.next_id = 1
         self.tracks: dict[str, tuple[str, dict, int]] = {}
 
-    def update(self, detections: Sequence[dict[str, Any]]) -> Sequence[dict[str, Any]]:
+    def update(self, detections: Sequence[dict[str, Any]],
+               frame: Any | None = None) -> Sequence[dict[str, Any]]:
+        del frame
         self.frame_index += 1
         assigned: set[str] = set()
         output = []

@@ -12,6 +12,10 @@ weights or use a hardcoded model.
 Configure inference with `DETECTOR_CONF` (default `0.25`), `DETECTOR_DEVICE`
 (default `cpu`), and `DETECTOR_IMGSZ` (default `640`). Initialization warms up
 the model once. Inputs must be non-empty, three-channel, uint8 BGR frames.
+`DETECTOR_CONFIDENCE` is also accepted as the confidence-threshold alias.
+`FRAME_SAMPLE_FPS` is accepted as the frame-sampling alias used by the worker.
+`TRACKER_BACKEND=none` disables tracking; `bytetrack` is reserved for a future
+implementation and returns `tracker_unavailable` until a real adapter exists.
 Ultralytics applies its letterbox resize to `imgsz`; output boxes are normalized
 against the original input dimensions. Exported static models can have fixed
 input sizes, so validate their configuration on the target runtime.

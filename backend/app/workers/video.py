@@ -16,7 +16,8 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ..detection.adapters import (
-    NoOpTracker,
+    ByteTrackAdapter,
+    SimpleIoUTracker,
     StubDetector,
     YoloDetector,
 )
@@ -58,7 +59,6 @@ class VideoJobWorker:
         self.progress_every = max(1, progress_every)
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
         self._detector_instance = None
-        self._tracker_instance = None
         if sample_fps <= 0 or max_attempts < 1:
             raise ValueError("Worker sample rate and max attempts must be positive")
 
@@ -275,17 +275,14 @@ class VideoJobWorker:
                                                          "worker_id": self.worker_id})
 
     def _tracker(self):
-        if self._tracker_instance is not None:
-            return self._tracker_instance
         if self.tracker_backend == "none":
-            self._tracker_instance = NoOpTracker()
+            return SimpleIoUTracker()
         elif self.tracker_backend == "bytetrack":
-            # ByteTrack is not implemented in this baseline. Keep tracking opt-in
-            # explicit so no prototype tracker is misrepresented as ByteTrack.
-            raise WorkerFailure("tracker_unavailable")
-        else:
-            raise WorkerFailure("tracker_unavailable")
-        return self._tracker_instance
+            try:
+                return ByteTrackAdapter(frame_rate=self.sample_fps)
+            except ImportError as exc:
+                raise WorkerFailure("tracker_unavailable") from exc
+        raise WorkerFailure("tracker_unavailable")
 
     def _detector(self):
         if self._detector_instance is not None:

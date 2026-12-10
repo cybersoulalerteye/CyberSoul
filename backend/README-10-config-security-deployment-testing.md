@@ -29,9 +29,11 @@ deliberately no `production` mode until the readiness checklist is green.
 | `MAX_UPLOAD_MB` | `250` | Per-file upload limit; keep aligned with the reverse proxy |
 | `DETECTOR_BACKEND` | `stub` | `stub` or optional `yolo` adapter |
 | `DETECTOR_MODEL_PATH` | Empty | Optional configured detector model path |
+| `DETECTOR_FIXTURE_PATH` | Empty | Optional fixture JSON for deterministic stub detections |
 | `DETECTOR_CONF` | `0.25` | Detector confidence threshold, in `[0, 1)` |
 | `DETECTOR_DEVICE` | `cpu` | Detector execution device |
 | `DETECTOR_IMGSZ` | `640` | Detector image size; minimum `32` |
+| `TRACKER_BACKEND` | `none` | `none` (IoU/time fallback) or optional `bytetrack` adapter |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` |
 | `APP_VERSION` | `0.1.0` | Version returned by `/api/health` |
 | `ALLOW_UNCERTAIN_RESOLUTION` | `false` | Whether the prototype permits uncertain incident resolution |

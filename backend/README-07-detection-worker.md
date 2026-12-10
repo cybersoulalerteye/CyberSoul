@@ -27,8 +27,12 @@ normalized `bbox`, stable `label`, `confidence`, and optional `tracker_id`
 values. Fixture values are synthetic test inputs, not performance evidence.
 Matching tracker IDs are linearly interpolated between neighboring fixture
 timestamps. `DETECTOR_BACKEND=yolo` loads `DETECTOR_MODEL_PATH` using
-the optional Ultralytics dependency. `TRACKER_BACKEND=none` is the default;
-`bytetrack` is not available in this baseline. Detections are batch inserted with
+the optional Ultralytics dependency. `TRACKER_BACKEND=bytetrack` enables
+ByteTrack through the optional `trackers` and `supervision` dependencies.
+`TRACKER_BACKEND=none` uses the deterministic IoU/time tracker as a less stable
+fallback. Track IDs are scoped to one video asset and are not identity or
+re-identification claims. Detections not yet assigned a ByteTrack ID remain
+untracked for downstream fallback handling. Detections are batch inserted with
 raw detector confidence as context only; confidence never contributes to
 incident priority.
 

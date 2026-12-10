@@ -77,6 +77,7 @@ Copy `.env.example` to `.env` for local development. `.env` is ignored by Git.
 | `DETECTOR_BACKEND` | `stub` | `stub` or `yolo` |
 | `DETECTOR_MODEL_PATH` | Empty | Model path used by a configured detector adapter |
 | `DETECTOR_FIXTURE_PATH` | Empty | Optional timestamped JSON fixture for the stub detector |
+| `TRACKER_BACKEND` | `none` | `none` (IoU/time fallback) or `bytetrack` |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `APP_VERSION` | `0.1.0` | Version returned by the health endpoint |
 

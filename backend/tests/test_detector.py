@@ -9,11 +9,14 @@ import numpy as np
 import pytest
 
 from app.detection.adapters import (
+    ByteTrackAdapter,
     NoOpTracker,
+    SimpleIoUTracker,
     StubDetector,
     YoloDetector,
     normalize_label,
 )
+from app.workers.video import VideoJobWorker
 
 
 class _TensorValue:
@@ -49,6 +52,30 @@ class _FakeYolo:
         ]
         return [SimpleNamespace(boxes=boxes,
                                 names={0: "person", 1: "car", 2: "chair", 3: "unlisted_class"})]
+
+
+class _FakeSupervisionDetections:
+    def __init__(self, *, xyxy, confidence, class_id, data):
+        self.xyxy = xyxy
+        self.confidence = confidence
+        self.class_id = class_id
+        self.data = data
+        self.tracker_id = None
+
+    def __len__(self):
+        return len(self.xyxy)
+
+
+class _FakeByteTrackTracker:
+    instance = None
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        _FakeByteTrackTracker.instance = self
+
+    def update(self, detections):
+        detections.tracker_id = np.where(detections.confidence >= 0.5, 17, -1)
+        return detections
 
 
 @pytest.mark.parametrize(("input_label", "expected"), [
@@ -160,3 +187,79 @@ def test_noop_tracker_preserves_detector_contract():
                    "bbox": {"x1": 0.1, "y1": 0.1, "x2": 0.2, "y2": 0.8}}]
 
     assert NoOpTracker().update(detections, np.zeros((10, 10, 3), dtype=np.uint8)) == detections
+
+
+def test_bytetrack_adapter_assigns_stable_ids_and_maps_thresholds(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules, "supervision", SimpleNamespace(Detections=_FakeSupervisionDetections)
+    )
+    monkeypatch.setitem(
+        sys.modules, "trackers", SimpleNamespace(ByteTrackTracker=_FakeByteTrackTracker)
+    )
+    tracker = ByteTrackAdapter(track_thresh=0.5, match_thresh=0.8)
+    detection = {
+        "label": "person",
+        "confidence": 0.9,
+        "bbox": {"x1": 0.1, "y1": 0.2, "x2": 0.3, "y2": 0.4},
+    }
+
+    first = tracker.update([detection])
+    second = tracker.update([detection])
+
+    assert _FakeByteTrackTracker.instance.kwargs == {
+        "track_activation_threshold": 0.5,
+        "minimum_iou_threshold": pytest.approx(0.2),
+        "frame_rate": 30,
+        "minimum_consecutive_frames": 1,
+    }
+    assert first[0]["tracker_id"] == second[0]["tracker_id"] == "17"
+    assert first[0]["bbox"] == detection["bbox"]
+
+
+def test_bytetrack_adapter_leaves_untracked_detections_without_an_id(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules, "supervision", SimpleNamespace(Detections=_FakeSupervisionDetections)
+    )
+    monkeypatch.setitem(
+        sys.modules, "trackers", SimpleNamespace(ByteTrackTracker=_FakeByteTrackTracker)
+    )
+    tracker = ByteTrackAdapter()
+    detection = {
+        "label": "person",
+        "confidence": 0.2,
+        "bbox": {"x1": 0.1, "y1": 0.2, "x2": 0.3, "y2": 0.4},
+    }
+
+    result = tracker.update([detection])
+
+    assert result == [detection]
+
+
+def test_simple_iou_tracker_fallback_preserves_ids_for_overlapping_boxes():
+    tracker = SimpleIoUTracker()
+    detection = {
+        "label": "person",
+        "confidence": 0.9,
+        "bbox": {"x1": 0.1, "y1": 0.1, "x2": 0.3, "y2": 0.3},
+    }
+    next_frame = {
+        **detection,
+        "bbox": {"x1": 0.11, "y1": 0.1, "x2": 0.31, "y2": 0.3},
+    }
+
+    first = tracker.update([detection])
+    second = tracker.update([next_frame])
+
+    assert first[0]["tracker_id"] == second[0]["tracker_id"]
+
+
+def test_none_tracker_backend_creates_a_fresh_iou_tracker_per_asset():
+    worker = VideoJobWorker.__new__(VideoJobWorker)
+    worker.tracker_backend = "none"
+
+    first = worker._tracker()
+    second = worker._tracker()
+
+    assert isinstance(first, SimpleIoUTracker)
+    assert isinstance(second, SimpleIoUTracker)
+    assert first is not second

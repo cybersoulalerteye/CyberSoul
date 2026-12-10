@@ -1,3 +1,5 @@
 # Install only for the recorded-video processing worker.
 opencv-python-headless>=4.10,<5
 ultralytics>=8.3,<9
+supervision>=0.25,<1
+trackers>=2.7,<3

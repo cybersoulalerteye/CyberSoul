@@ -228,6 +228,89 @@ class NoOpTracker:
         return detections
 
 
+class ByteTrackAdapter:
+    """Roboflow ByteTrack adapter with short-lived, per-asset track IDs."""
+
+    def __init__(self, track_thresh: float = 0.5, match_thresh: float = 0.8,
+                 frame_rate: float = 30) -> None:
+        if not 0 <= track_thresh <= 1 or not 0 <= match_thresh <= 1:
+            raise ValueError("ByteTrack thresholds must be in [0, 1]")
+        if not math.isfinite(frame_rate) or frame_rate <= 0:
+            raise ValueError("ByteTrack frame rate must be positive")
+        import numpy as np
+        import supervision as sv
+        from trackers import ByteTrackTracker
+
+        self._np = np
+        self._detections = sv.Detections
+        # ByteTrack match_thresh is a cost limit; this API accepts minimum IoU.
+        self._tracker = ByteTrackTracker(
+            track_activation_threshold=track_thresh,
+            minimum_iou_threshold=1 - match_thresh,
+            frame_rate=frame_rate,
+            minimum_consecutive_frames=1,
+        )
+
+    def update(self, detections: Sequence[dict[str, Any]],
+               frame: Any | None = None) -> Sequence[dict[str, Any]]:
+        del frame
+        boxes = []
+        confidences = []
+        class_ids = []
+        for detection in detections:
+            label = detection.get("label")
+            if label not in {"person", "vehicle", "other"}:
+                raise ValueError("ByteTrack received an unsupported detection label")
+            bbox = detection.get("bbox")
+            if not isinstance(bbox, dict):
+                raise ValueError("ByteTrack detection must include a bbox")
+            try:
+                x1, y1, x2, y2 = (float(bbox[key]) for key in ("x1", "y1", "x2", "y2"))
+                confidence = float(detection["confidence"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("ByteTrack detection values are invalid") from exc
+            if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+                raise ValueError("ByteTrack bbox must be normalized")
+            if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+                raise ValueError("ByteTrack confidence must be in [0, 1]")
+            boxes.append([x1, y1, x2, y2])
+            confidences.append(confidence)
+            class_ids.append({"person": 0, "vehicle": 1, "other": 2}[label])
+
+        input_detections = self._detections(
+            xyxy=self._np.asarray(boxes, dtype=float).reshape((-1, 4)),
+            confidence=self._np.asarray(confidences, dtype=float),
+            class_id=self._np.asarray(class_ids, dtype=int),
+            data={"source_index": self._np.arange(len(detections), dtype=int)},
+        )
+        tracked = self._tracker.update(input_detections)
+        if len(tracked) == 0:
+            return []
+        if tracked.tracker_id is None:
+            raise RuntimeError("ByteTrack returned detections without track IDs")
+        source_indices = tracked.data.get("source_index")
+        if source_indices is None or len(source_indices) != len(tracked):
+            raise RuntimeError("ByteTrack did not preserve source detection indices")
+
+        output = []
+        for source_index, tracker_id, box in zip(
+            source_indices, tracked.tracker_id, tracked.xyxy, strict=True
+        ):
+            index = int(source_index)
+            if index < 0 or index >= len(detections):
+                raise RuntimeError("ByteTrack returned invalid track metadata")
+            if tracker_id is None or int(tracker_id) < 0:
+                output.append(dict(detections[index]))
+                continue
+            x1, y1, x2, y2 = (float(value) for value in box)
+            output.append({
+                **detections[index],
+                "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+                "tracker_id": str(int(tracker_id)),
+            })
+        return output
+
+
 class SimpleIoUTracker:
     """Small deterministic IoU tracker suitable for the single-worker prototype."""
 

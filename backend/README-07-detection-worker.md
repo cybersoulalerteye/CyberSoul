@@ -19,8 +19,19 @@ worker heartbeat.
 ## Processing pipeline
 
 The worker opens each asset through the private evidence storage adapter and
-copies it into a short-lived private temporary file for OpenCV. Frames are
-sampled at `WORKER_SAMPLE_FPS` (default 2). `DETECTOR_BACKEND=stub` performs
+copies it into a short-lived private temporary file for OpenCV (`cv2.VideoCapture`).
+Frames are decoded sequentially without accumulating all frames in memory and
+without writing extracted frames to disk. Frames are sampled at `FRAME_SAMPLE_FPS`
+(default `2`; legacy alias `WORKER_SAMPLE_FPS`) because security events
+(intrusion, loitering) are seconds-scale and 2 FPS suffices for persistence and
+cooldown rules while halving compute versus 5 FPS. Per-rule configurable sample
+rates for finer granularity (such as fast movement) are documented as **PLANNED**
+for MVP. Each sampled frame records `frame_ts_s = frame_index / source_fps`
+(never wall-clock time) so rule persistence works accurately on older recorded
+footage. Preprocessing (aspect-ratio-preserving letterbox, BGR→RGB conversion,
+pixel normalization, and original frame dimensions for bbox denormalisation)
+lives in the detector adapter so the worker stays model-agnostic.
+`DETECTOR_BACKEND=stub` performs
 deterministic fixture lookup; without a matching fixture event it returns no
 detections. Set `DETECTOR_FIXTURE_PATH` to a JSON array containing `frame_ts_s`,
 normalized `bbox`, stable `label`, `confidence`, and optional `tracker_id`
@@ -68,7 +79,7 @@ claim and does not imply live camera support.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `WORKER_SAMPLE_FPS` | `2` | Upper sampling rate for decoded video frames |
+| `FRAME_SAMPLE_FPS` | `2` | Upper sampling rate for decoded video frames (`WORKER_SAMPLE_FPS` fallback alias) |
 | `WORKER_CONCURRENCY` | `1` | Number of independent polling worker threads |
 | `WORKER_MAX_ATTEMPTS` | `3` | Automatic claims before terminal failure |
 | `WORKER_POLL_SECONDS` | `2` | Idle poll interval |

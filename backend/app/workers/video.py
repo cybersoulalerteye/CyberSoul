@@ -1,12 +1,14 @@
 """Polling worker for queued recorded-video processing jobs."""
 
 import logging
+import math
 import os
 import shutil
 import socket
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from threading import Event
 from typing import Any
@@ -159,10 +161,13 @@ class VideoJobWorker:
                 if not capture.isOpened():
                     raise WorkerFailure("unreadable_video")
                 fps = float(capture.get(cv2.CAP_PROP_FPS) or 0)
-                if fps <= 0:
+                source_fps_available = math.isfinite(fps) and fps > 0
+                if not source_fps_available:
                     fps = self.sample_fps
                     warnings.add("source_fps_unavailable")
                 frame_total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                if source_fps_available and frame_total > 0:
+                    asset.duration_s = Decimal(str(frame_total / fps))
                 stride = max(1, round(fps / self.sample_fps))
                 frame_index = 0
                 while True:
@@ -206,9 +211,9 @@ class VideoJobWorker:
                             self.session.add_all(batch)
                             self.session.commit()
                             batch.clear()
+                        if sampled_frames % self.progress_every == 0:
+                            self._update_progress(job.id, frame_index, frame_total)
                     frames_processed += 1
-                    if sampled_frames and sampled_frames % self.progress_every == 0:
-                        self._update_progress(job.id, frame_index, frame_total)
                     frame_index += 1
             finally:
                 capture.release()
@@ -392,7 +397,7 @@ def run_worker_loop(app, worker_number: int, stop: Event) -> None:
             detector_device=app.config["DETECTOR_DEVICE"],
             detector_imgsz=app.config["DETECTOR_IMGSZ"],
             tracker_backend=app.config["TRACKER_BACKEND"],
-            sample_fps=app.config["WORKER_SAMPLE_FPS"],
+            sample_fps=app.config.get("FRAME_SAMPLE_FPS", app.config["WORKER_SAMPLE_FPS"]),
             max_attempts=app.config["WORKER_MAX_ATTEMPTS"],
             progress_every=app.config["WORKER_PROGRESS_EVERY"],
             worker_id=f"{socket.gethostname()}-{os.getpid()}-{worker_number}",

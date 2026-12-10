@@ -13,11 +13,13 @@ Configure inference with `DETECTOR_CONF` (default `0.25`), `DETECTOR_DEVICE`
 (default `cpu`), and `DETECTOR_IMGSZ` (default `640`). Initialization warms up
 the model once. Inputs must be non-empty, three-channel, uint8 BGR frames.
 `DETECTOR_CONFIDENCE` is also accepted as the confidence-threshold alias.
-`FRAME_SAMPLE_FPS` is accepted as the frame-sampling alias used by the worker.
-`TRACKER_BACKEND=none` uses the IoU/time fallback; `bytetrack` enables the
-optional ByteTrack adapter.
-Ultralytics applies its letterbox resize to `imgsz`; output boxes are normalized
-against the original input dimensions. Exported static models can have fixed
+`FRAME_SAMPLE_FPS` (default `2`, with `WORKER_SAMPLE_FPS` as fallback alias)
+configures the worker's frame-sampling rate. `TRACKER_BACKEND=none` uses the
+IoU/time fallback; `bytetrack` enables the optional ByteTrack adapter.
+`preprocess_yolo_frame` / `YoloDetector.preprocess` performs aspect-ratio-preserving
+letterbox resizing to `imgsz`, BGR→RGB conversion, `[0, 1]` normalization, and
+returns original frame dimensions for bbox denormalisation; output boxes are
+normalized against the original input dimensions. Exported static models can have fixed
 input sizes, so validate their configuration on the target runtime.
 
 YOLO output retains only `person` and common vehicle categories (`bicycle`,

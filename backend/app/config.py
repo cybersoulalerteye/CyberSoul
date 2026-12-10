@@ -36,6 +36,15 @@ def _boolean(name: str, default: bool) -> bool:
     return value == "true"
 
 
+def resolve_sample_fps() -> float:
+    """Resolve frame sampling rate from FRAME_SAMPLE_FPS (preferred) or WORKER_SAMPLE_FPS."""
+    if "FRAME_SAMPLE_FPS" in os.environ:
+        return _number("FRAME_SAMPLE_FPS", 2)
+    if "WORKER_SAMPLE_FPS" in os.environ:
+        return _number("WORKER_SAMPLE_FPS", 2)
+    return 2.0
+
+
 class BaseConfig:
     FLASK_ENV = "development"
     SECRET_KEY = os.environ.get("SECRET_KEY")
@@ -60,10 +69,8 @@ class BaseConfig:
     SESSION_COOKIE_SAMESITE = "Strict"
     SESSION_COOKIE_SECURE = os.environ.get("FLASK_ENV", "development").lower() == "pilot"
     PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
-    WORKER_SAMPLE_FPS = _number(
-        "FRAME_SAMPLE_FPS",
-        _number("WORKER_SAMPLE_FPS", 2),
-    )
+    WORKER_SAMPLE_FPS = resolve_sample_fps()
+    FRAME_SAMPLE_FPS = WORKER_SAMPLE_FPS
     WORKER_CONCURRENCY = _integer("WORKER_CONCURRENCY", 1)
     WORKER_MAX_ATTEMPTS = _integer("WORKER_MAX_ATTEMPTS", 3)
     WORKER_POLL_SECONDS = _number("WORKER_POLL_SECONDS", 2)
@@ -174,6 +181,11 @@ def validate_config(config: dict) -> None:
         or config["WORKER_CONCURRENCY"] < 1
     ):
         raise RuntimeError("Worker sample rate and concurrency must be positive")
+    if "FRAME_SAMPLE_FPS" in config and (
+        not is_finite_number(config.get("FRAME_SAMPLE_FPS"))
+        or config["FRAME_SAMPLE_FPS"] <= 0
+    ):
+        raise RuntimeError("FRAME_SAMPLE_FPS must be a positive number")
     if (
         not is_integer(config.get("WORKER_MAX_ATTEMPTS"))
         or config["WORKER_MAX_ATTEMPTS"] < 1

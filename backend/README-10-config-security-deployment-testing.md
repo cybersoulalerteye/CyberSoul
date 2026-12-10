@@ -37,7 +37,7 @@ deliberately no `production` mode until the readiness checklist is green.
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` |
 | `APP_VERSION` | `0.1.0` | Version returned by `/api/health` |
 | `ALLOW_UNCERTAIN_RESOLUTION` | `false` | Whether the prototype permits uncertain incident resolution |
-| `WORKER_SAMPLE_FPS` | `2` | Recorded-video sampling rate |
+| `FRAME_SAMPLE_FPS` | `2` | Recorded-video sampling rate (`WORKER_SAMPLE_FPS` accepted as fallback alias) |
 | `WORKER_CONCURRENCY` | `1` | Video worker thread count |
 | `WORKER_MAX_ATTEMPTS` | `3` | Maximum processing attempts |
 | `WORKER_POLL_SECONDS` | `2` | Video worker queue poll interval |

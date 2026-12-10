@@ -1,6 +1,7 @@
 """Interfaces for recorded-frame detection and object tracking backends."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 import json
 import logging
 import math
@@ -50,6 +51,131 @@ class TrackingAdapter(Protocol):
                frame: Any | None = None) -> Sequence[dict[str, Any]]:
         """Associate detections across recorded frames."""
         ...
+
+
+@dataclass(frozen=True)
+class PreprocessedFrame:
+    """Model-ready RGB float32 frame and original geometry for bbox denormalisation."""
+
+    image: Any
+    original_width: int
+    original_height: int
+    target_size: int
+    resized_width: int
+    resized_height: int
+    scale: float
+    pad_left: int
+    pad_top: int
+    pad_right: int
+    pad_bottom: int
+
+    @property
+    def original_dimensions(self) -> tuple[int, int]:
+        """Return (height, width) of the original decoded frame."""
+        return (self.original_height, self.original_width)
+
+
+def validate_bgr_frame(frame: Any) -> tuple[int, int]:
+    """Validate an OpenCV uint8 BGR image and return (height, width)."""
+    shape = getattr(frame, "shape", None)
+    if (
+        shape is None
+        or len(shape) != 3
+        or shape[0] <= 0
+        or shape[1] <= 0
+        or shape[2] != 3
+        or str(getattr(frame, "dtype", "")) != "uint8"
+    ):
+        raise ValueError("Detector input must be a non-empty uint8 BGR image with three channels")
+    return int(shape[0]), int(shape[1])
+
+
+def preprocess_yolo_frame(frame: Any, target_size: int = 640) -> PreprocessedFrame:
+    """Letterbox-resize a BGR uint8 frame to square [0, 1] RGB float32 input."""
+    height, width = validate_bgr_frame(frame)
+    if isinstance(target_size, bool) or not isinstance(target_size, int) or target_size < 32:
+        raise ValueError("Detector image size must be at least 32 pixels")
+
+    import cv2
+    import numpy as np
+
+    scale = min(target_size / height, target_size / width)
+    resized_width = max(1, int(round(width * scale)))
+    resized_height = max(1, int(round(height * scale)))
+
+    if (resized_width, resized_height) != (width, height):
+        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
+        resized = cv2.resize(frame, (resized_width, resized_height), interpolation=interpolation)
+    else:
+        resized = frame
+
+    dw = target_size - resized_width
+    dh = target_size - resized_height
+    pad_left = dw // 2
+    pad_right = dw - pad_left
+    pad_top = dh // 2
+    pad_bottom = dh - pad_top
+
+    letterboxed = cv2.copyMakeBorder(
+        resized,
+        pad_top,
+        pad_bottom,
+        pad_left,
+        pad_right,
+        cv2.BORDER_CONSTANT,
+        value=(114, 114, 114),
+    )
+    rgb = cv2.cvtColor(letterboxed, cv2.COLOR_BGR2RGB)
+    normalized = rgb.astype(np.float32) / np.float32(255.0)
+    return PreprocessedFrame(
+        image=normalized,
+        original_width=width,
+        original_height=height,
+        target_size=target_size,
+        resized_width=resized_width,
+        resized_height=resized_height,
+        scale=scale,
+        pad_left=pad_left,
+        pad_top=pad_top,
+        pad_right=pad_right,
+        pad_bottom=pad_bottom,
+    )
+
+
+def unletterbox_bbox(
+    xyxy: Sequence[float],
+    preprocessed: PreprocessedFrame,
+) -> dict[str, float]:
+    """Map letterbox-space [x1, y1, x2, y2] pixels to normalized [0, 1] original frame coordinates."""
+    if len(xyxy) != 4:
+        raise ValueError("Bounding box must have four coordinates")
+    lx1, ly1, lx2, ly2 = (float(value) for value in xyxy)
+    x1 = max(0.0, min(1.0, (lx1 - preprocessed.pad_left) / preprocessed.resized_width))
+    y1 = max(0.0, min(1.0, (ly1 - preprocessed.pad_top) / preprocessed.resized_height))
+    x2 = max(0.0, min(1.0, (lx2 - preprocessed.pad_left) / preprocessed.resized_width))
+    y2 = max(0.0, min(1.0, (ly2 - preprocessed.pad_top) / preprocessed.resized_height))
+    return {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+
+
+def denormalize_bbox(
+    bbox: dict[str, float],
+    original_width: int,
+    original_height: int,
+) -> dict[str, float]:
+    """Scale a normalized [0, 1] bbox back to pixel coordinates in the original frame."""
+    if original_width <= 0 or original_height <= 0:
+        raise ValueError("Original frame dimensions must be positive")
+    if {"x", "y", "w", "h"}.issubset(bbox):
+        x1 = float(bbox["x"]) * original_width
+        y1 = float(bbox["y"]) * original_height
+        x2 = (float(bbox["x"]) + float(bbox["w"])) * original_width
+        y2 = (float(bbox["y"]) + float(bbox["h"])) * original_height
+    else:
+        x1 = float(bbox["x1"]) * original_width
+        y1 = float(bbox["y1"]) * original_height
+        x2 = float(bbox["x2"]) * original_width
+        y2 = float(bbox["y2"]) * original_height
+    return {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
 
 
 class StubDetector:
@@ -188,13 +314,14 @@ class YoloDetector:
         warmup = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
         self.model.predict(warmup, conf=conf, device=self.device, imgsz=imgsz, verbose=False)
 
+    def preprocess(self, frame: Any) -> PreprocessedFrame:
+        """Convert a BGR uint8 frame to letterboxed [0, 1] RGB float32 model input."""
+        return preprocess_yolo_frame(frame, target_size=self.imgsz)
+
     def detect(self, frame: Any, frame_ts_s: float = 0.0) -> Sequence[dict[str, Any]]:
         del frame_ts_s
-        shape = getattr(frame, "shape", None)
-        if (shape is None or len(shape) != 3 or shape[0] <= 0 or shape[1] <= 0
-                or shape[2] != 3 or str(getattr(frame, "dtype", "")) != "uint8"):
-            raise ValueError("Detector input must be a non-empty uint8 BGR image with three channels")
-        height, width = int(shape[0]), int(shape[1])
+        preprocessed = self.preprocess(frame)
+        height, width = preprocessed.original_height, preprocessed.original_width
         result = self.model.predict(frame, conf=self.conf, device=self.device,
                                     imgsz=self.imgsz, verbose=False)[0]
         detections = []

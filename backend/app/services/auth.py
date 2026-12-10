@@ -37,12 +37,14 @@ class AuthService:
         valid = bool(user and user.is_active and password_valid)
         self.audit.record(
             action="login_success" if valid else "login_failure",
-            object_type="auth", object_id=str(user.id) if valid else "unknown",
-            user_id=user.id if user else None, org_id=user.org_id if user else None,
+            object_type="auth",
+            object_id=str(user.id) if user is not None and valid else "unknown",
+            user_id=user.id if user is not None and valid else None,
+            org_id=user.org_id if user is not None else None,
             ip=ip,
         )
         self._commit()
-        if not valid:
+        if not valid or user is None:
             raise ApiError("invalid_credentials", "Email or password is incorrect.", 401)
         return user
 
@@ -127,7 +129,26 @@ class AuthService:
                 "sites": [{"id": str(site.id), "name": site.name} for site in sites]}
 
     def list_users(self, actor: User) -> list[dict]:
-        return [self.public_user(user) for user in self.users.in_org(actor.org_id)]
+        users = self.users.in_org(actor.org_id)
+        assignments = self.users.assignments_for_users({user.id for user in users})
+        organisation_sites = self.sites.in_org(actor.org_id)
+        return [
+            {
+                "id": str(user.id),
+                "email": user.email,
+                "role": user.role,
+                "active": user.is_active,
+                "sites": [
+                    {"id": str(site.id), "name": site.name}
+                    for site in (
+                        organisation_sites
+                        if user.role in {"admin", "manager"}
+                        else assignments.get(user.id, [])
+                    )
+                ],
+            }
+            for user in users
+        ]
 
     def _validate_sites(self, org_id: UUID, site_ids: set[UUID]) -> None:
         valid = {site.id for site in self.sites.in_org(org_id)}

@@ -169,6 +169,9 @@ organisation ownership, constrains the action/object taxonomies, sanitizes
 legacy details, and adds the composite history indexes while preserving
 database append-only triggers. Revision `0015_protect_incident_deletion`
 rejects hard deletion of operational incidents in SQLite and PostgreSQL.
+Revision `0016_cursor_pagination_indexes` adds composite indexes for the
+incident and audit cursor order. Query conventions and performance targets
+are documented in [database README 09](../database/README-09-indexes-performance-query-conventions.md).
 For each schema change, generate a revision with
 `flask --app wsgi db migrate -m "describe schema change"`, review it, and apply
 it with `flask --app wsgi db upgrade`. Do not put business logic in migrations.

@@ -19,6 +19,7 @@ from ..models import (
     Site,
     User,
 )
+from ..pagination import decode_incident_cursor
 from ..rules.priority import PriorityRuleEngine
 from ..repositories.auth import AuditRepository, UserRepository
 from ..repositories.incidents import (
@@ -60,10 +61,20 @@ class IncidentService:
         requested_site = filters.pop("site", None)
         created_from = filters.pop("from_", None)
         created_to = filters.pop("to", None)
+        cursor_token = filters.pop("cursor", None)
+        cursor = None
+        if cursor_token is not None:
+            try:
+                cursor = decode_incident_cursor(cursor_token)
+            except ValueError as exc:
+                raise ApiError(
+                    "validation_error", "The incident cursor is invalid.", 422
+                ) from exc
         if requested_site is not None and requested_site not in site_ids:
             raise ApiError("forbidden", "You do not have permission to access this site.", 403)
         return self.incidents.search(site_ids, site_id=requested_site,
-                                     created_from=created_from, created_to=created_to, **filters)
+                                     created_from=created_from, created_to=created_to,
+                                     cursor=cursor, **filters)
 
     def record_view(self, actor: User, incident: Incident, ip: str | None) -> None:
         self._action(

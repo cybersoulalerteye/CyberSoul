@@ -1,6 +1,7 @@
 """Incident lifecycle acceptance coverage."""
 
 from uuid import UUID, uuid4
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +22,7 @@ from app.models import (
     User,
     VideoAsset,
 )
+from app.pagination import encode_cursor
 from app.rules.priority import evaluate_detections
 from app.schemas.incidents import CreateIncidentRequest, NoteRequest
 from app.services.incidents import IncidentService
@@ -102,6 +104,116 @@ def test_detection_group_submissions_create_one_incident(app, incident_records):
         assert first.short_code == second.short_code
         assert service.serialize(first)["id"] == first.short_code
         assert db.session.query(Incident).count() == 1
+
+
+def test_incident_cursor_uses_created_at_and_id_for_ties(app, incident_records):
+    with app.app_context():
+        site = incident_records["site"]
+        created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        incidents = [
+            Incident(
+                org_id=incident_records["actor"].org_id,
+                site_id=site.id,
+                type="restricted_zone_intrusion",
+                priority="medium",
+                priority_reason="Review required.",
+                created_at=created_at,
+                updated_at=created_at,
+            )
+            for _ in range(3)
+        ]
+        db.session.add_all(incidents)
+        db.session.commit()
+
+        service = IncidentService(db.session)
+        first_batch = service.list_incidents({site.id}, limit=3)
+        first_page = first_batch[:2]
+        cursor = encode_cursor(first_page[-1].created_at, first_page[-1].id)
+        second_batch = service.list_incidents(
+            {site.id}, limit=3, cursor=cursor
+        )
+
+        assert len(first_batch) == 3
+        assert [item.id for item in first_page + second_batch] == [
+            item.id for item in sorted(incidents, key=lambda row: row.id, reverse=True)
+        ]
+        with pytest.raises(ApiError, match="cursor is invalid"):
+            service.list_incidents({site.id}, limit=3, cursor="invalid")
+
+
+def test_incident_route_exposes_cursor_pages_and_search_filter(
+    app, incident_records,
+):
+    with app.app_context():
+        actor = incident_records["actor"]
+        actor.role = "admin"
+        site = incident_records["site"]
+        created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        db.session.add_all([
+            Incident(
+                org_id=actor.org_id,
+                site_id=site.id,
+                type="restricted_zone_intrusion",
+                priority="medium",
+                priority_reason="Review required.",
+                created_at=created_at,
+                updated_at=created_at,
+            )
+            for _ in range(3)
+        ])
+        db.session.commit()
+        user_id = str(actor.id)
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["user_id"] = user_id
+
+    first_response = client.get("/api/incidents?limit=2&q=restricted")
+    assert first_response.status_code == 200
+    first_page = first_response.get_json()
+    assert len(first_page["incidents"]) == 2
+    assert first_page["page_size"] == 2
+    assert first_page["next_cursor"]
+
+    second_response = client.get(
+        f"/api/incidents?limit=2&q=restricted&cursor={first_page['next_cursor']}"
+    )
+    assert second_response.status_code == 200
+    second_page = second_response.get_json()
+    assert len(second_page["incidents"]) == 1
+    assert second_page["next_cursor"] is None
+
+
+def test_site_incident_route_uses_same_cursor_contract(app, incident_records):
+    with app.app_context():
+        actor = incident_records["actor"]
+        actor.role = "admin"
+        site = incident_records["site"]
+        incidents = [
+            Incident(
+                org_id=actor.org_id,
+                site_id=site.id,
+                type="restricted_zone_intrusion",
+                priority="medium",
+                priority_reason="Review required.",
+            )
+            for _ in range(2)
+        ]
+        db.session.add_all(incidents)
+        db.session.commit()
+        user_id = str(actor.id)
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["user_id"] = user_id
+
+    response = client.get(f"/api/auth/sites/{site.id}/incidents?limit=1")
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert len(payload["incidents"]) == 1
+    assert payload["page_size"] == 1
+    assert payload["next_cursor"]
 
 
 def test_single_detection_creates_positive_clip_and_structured_action(app, incident_records):

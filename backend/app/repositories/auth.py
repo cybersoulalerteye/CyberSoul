@@ -4,7 +4,7 @@ import re
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from ..models import AuditLog, Organisation, Site, User, UserSite
 from .base import BaseRepository
@@ -95,15 +95,36 @@ class UserRepository(BaseRepository[User]):
         return matches[0] if len(matches) == 1 else None
 
     def in_org(self, org_id: UUID) -> list[User]:
-        return list(self.session.scalars(select(User).where(User.org_id == org_id).order_by(User.email)))
+        return list(self.session.scalars(
+            select(User).options(load_only(
+                User.id, User.org_id, User.email, User.role, User.is_active
+            )).where(User.org_id == org_id).order_by(User.email)
+        ))
 
     def assignments(self, user_id: UUID) -> list[Site]:
         return list(self.session.scalars(
             select(Site).join(UserSite, UserSite.site_id == Site.id)
             .join(User, User.id == UserSite.user_id)
             .where(UserSite.user_id == user_id, Site.org_id == User.org_id)
+            .options(load_only(Site.id, Site.org_id, Site.name))
             .order_by(Site.name)
         ))
+
+    def assignments_for_users(self, user_ids: set[UUID]) -> dict[UUID, list[Site]]:
+        assignments: dict[UUID, list[Site]] = {}
+        if not user_ids:
+            return assignments
+        rows = self.session.execute(
+            select(UserSite.user_id, Site)
+            .join(User, User.id == UserSite.user_id)
+            .join(Site, Site.id == UserSite.site_id)
+            .where(UserSite.user_id.in_(user_ids), Site.org_id == User.org_id)
+            .options(load_only(Site.id, Site.org_id, Site.name))
+            .order_by(Site.name)
+        )
+        for user_id, site in rows:
+            assignments.setdefault(user_id, []).append(site)
+        return assignments
 
     def assigned_site_ids(self, user_id: UUID) -> set[UUID]:
         return set(self.session.scalars(
@@ -122,7 +143,10 @@ class SiteRepository(BaseRepository[Site]):
         super().__init__(session, Site)
 
     def in_org(self, org_id: UUID) -> list[Site]:
-        return list(self.session.scalars(select(Site).where(Site.org_id == org_id).order_by(Site.name)))
+        return list(self.session.scalars(
+            select(Site).options(load_only(Site.id, Site.org_id, Site.name))
+            .where(Site.org_id == org_id).order_by(Site.name)
+        ))
 
 
 class AuditRepository:

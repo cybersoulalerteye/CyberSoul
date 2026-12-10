@@ -56,7 +56,8 @@ class IncidentSearch(BaseModel):
     from_: datetime | None = Field(default=None, alias="from")
     to: datetime | None = None
     q: str | None = Field(default=None, max_length=100)
-    limit: int = Field(default=200, ge=1, le=500)
+    limit: int = Field(default=25, ge=1, le=100)
+    cursor: str | None = Field(default=None, max_length=512)
 
     @field_validator("from_", "to")
     @classmethod

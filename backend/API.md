@@ -20,6 +20,26 @@ Its `backups` object reports `last_successful_database_backup_at`,
 both backups are within `BACKUP_MAX_AGE_HOURS` and the last restore test is
 within 90 days.
 
+## Incident and audit list pagination
+
+`GET /api/incidents` and `GET /api/auth/sites/{site_id}/incidents` use descending
+`created_at` and `id` cursor ordering. Pass `limit` (default 25, maximum 100)
+and, after the first page, the returned opaque `next_cursor`:
+
+```text
+GET /api/incidents?limit=25&cursor=<next_cursor>
+```
+
+The response contains `incidents`, `page_size`, and `next_cursor`. The audit
+list at `GET /api/audit` follows the same ordering with `limit` default
+100 and maximum 200; it returns `entries`, `page_size`, and `next_cursor`.
+Site/org authorization and filters are applied before pagination. A malformed
+cursor is rejected with a validation error. Start over from the first page
+when changing filters.
+
+The CSV export routes remain unpaginated and currently materialize rows in
+memory; they are not intended for large pilot exports.
+
 ## Evidence deletion review
 
 | Method | Route | Access | Behavior |

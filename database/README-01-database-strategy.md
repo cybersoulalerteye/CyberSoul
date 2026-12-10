@@ -8,6 +8,8 @@ and shared schema rules. The backend's current schema details live in
 [backend/README-02-database-schema.md](../backend/README-02-database-schema.md).
 Backup and retention operations are defined in this
 [data lifecycle runbook](README-08-backups-restore-data-lifecycle.md).
+Index and query guidance is defined in
+[README 09](README-09-indexes-performance-query-conventions.md).
 
 ## Engine strategy
 

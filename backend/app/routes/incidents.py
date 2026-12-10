@@ -9,6 +9,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 from ..errors import ApiError
 from ..extensions import db
 from ..models import Site
+from ..pagination import encode_cursor
 from ..repositories.auth import SiteRepository, UserRepository
 from ..schemas.incidents import (
     AssignRequest,
@@ -69,17 +70,28 @@ def _filtered_incidents(*, export: bool = False):
     filters = _validate(IncidentSearch, request.args.to_dict())
     return filters, _service().list_incidents(
         _allowed_sites(), status=filters.status, label=filters.label,
-        priority=filters.priority, site=filters.site, q=filters.q,
+        priority=filters.priority, site=filters.site, query=filters.q,
         from_=filters.from_, to=filters.to,
-        limit=None if export else filters.limit,
+        limit=None if export else filters.limit + 1,
+        cursor=None if export else filters.cursor,
     )
 
 
 @incidents_blueprint.get("")
 @require_role("admin", "manager", "operator", "viewer")
 def list_incidents():
-    _filters, incidents = _filtered_incidents()
-    return jsonify({"incidents": [_service().serialize(item) for item in incidents]})
+    filters, incidents = _filtered_incidents()
+    has_more = len(incidents) > filters.limit
+    page = incidents[:filters.limit]
+    next_cursor = (
+        encode_cursor(page[-1].created_at, page[-1].id)
+        if has_more and page else None
+    )
+    return jsonify({
+        "incidents": [_service().serialize(item) for item in page],
+        "next_cursor": next_cursor,
+        "page_size": filters.limit,
+    })
 
 
 @incidents_blueprint.get("/<string:incident_id>")

@@ -7,6 +7,7 @@ from uuid import UUID
 from ..errors import ApiError
 from ..extensions import db
 from ..models import Site
+from ..pagination import encode_cursor
 from ..repositories.auth import (
     AUDIT_ACTIONS,
     AUDIT_OBJECT_TYPES,
@@ -16,7 +17,7 @@ from ..repositories.auth import (
 from ..schemas.reports import AuditFilters, ReportFilters
 from ..services.authorization import AuthorizationService
 from ..services.incidents import IncidentService
-from ..services.reports import PAGE_SIZE, ReportService
+from ..services.reports import ReportService
 from .auth import require_role
 from .validation import validate_request
 
@@ -56,11 +57,19 @@ def audit_list():
         raise ApiError("validation_error", "Unknown audit object type.", 422)
     rows = _service().audit_rows(g.current_user, _allowed_sites(), user=filters.user,
         action=filters.action, object_type=filters.object_type, object_id=filters.object_id,
-        start=filters.from_,
-        end=filters.to, site=filters.site)
-    offset = (filters.page - 1) * PAGE_SIZE
-    return jsonify({"entries": [_service().serialize_audit(row) for row in rows[offset:offset + PAGE_SIZE]],
-                    "page": filters.page, "page_size": PAGE_SIZE, "total": len(rows)})
+        start=filters.from_, end=filters.to, site=filters.site,
+        cursor=filters.cursor, limit=filters.limit + 1)
+    has_more = len(rows) > filters.limit
+    page = rows[:filters.limit]
+    next_cursor = (
+        encode_cursor(page[-1].created_at, page[-1].id)
+        if has_more and page else None
+    )
+    return jsonify({
+        "entries": [_service().serialize_audit(row) for row in page],
+        "next_cursor": next_cursor,
+        "page_size": filters.limit,
+    })
 
 
 @reports_blueprint.get("/audit/export.csv")

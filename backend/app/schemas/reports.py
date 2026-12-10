@@ -14,7 +14,8 @@ class AuditFilters(BaseModel):
     from_: datetime | None = Field(default=None, alias="from")
     to: datetime | None = None
     site: UUID | None = None
-    page: int = Field(default=1, ge=1)
+    limit: int = Field(default=100, ge=1, le=200)
+    cursor: str | None = Field(default=None, max_length=512)
 
     @field_validator("from_", "to")
     @classmethod

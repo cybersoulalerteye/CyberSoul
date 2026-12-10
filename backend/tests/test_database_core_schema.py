@@ -121,6 +121,28 @@ def test_incident_uuid_identity_and_database_constraints(app) -> None:
         db.drop_all()
 
 
+def test_cursor_pagination_indexes_exist_on_models(app) -> None:
+    with app.app_context():
+        db.create_all()
+
+        incident_indexes = {
+            item["name"]: item["column_names"]
+            for item in inspect(db.engine).get_indexes("incidents")
+        }
+        audit_indexes = {
+            item["name"]: item["column_names"]
+            for item in inspect(db.engine).get_indexes("audit_logs")
+        }
+
+        assert incident_indexes["ix_incidents_site_created_id"] == [
+            "site_id", "created_at", "id"
+        ]
+        assert audit_indexes["ix_audit_logs_org_created_id"] == [
+            "org_id", "created_at", "id"
+        ]
+        db.drop_all()
+
+
 def test_site_names_are_unique_per_organisation(app) -> None:
     with app.app_context():
         db.create_all()
@@ -253,4 +275,44 @@ def test_public_user_projection_never_includes_password_hash(app) -> None:
 
         assert "password_hash" not in response
         assert "must-not-leak" not in str(response)
+        db.drop_all()
+
+
+def test_user_list_keeps_site_scopes_without_exposing_password_hash(app) -> None:
+    with app.app_context():
+        db.create_all()
+        organisation = Organisation(name="User list projection")
+        db.session.add(organisation)
+        db.session.flush()
+        site = Site(org_id=organisation.id, name="Assigned site")
+        admin = User(
+            org_id=organisation.id,
+            email="admin@example.test",
+            password_hash="admin-secret-hash",
+            role="admin",
+        )
+        operator = User(
+            org_id=organisation.id,
+            email="operator@example.test",
+            password_hash="operator-secret-hash",
+            role="operator",
+        )
+        db.session.add_all([site, admin, operator])
+        db.session.flush()
+        db.session.add(UserSite(user_id=operator.id, site_id=site.id))
+        db.session.commit()
+
+        users = AuthService(db.session).list_users(admin)
+        by_email = {item["email"]: item for item in users}
+
+        assert by_email["admin@example.test"]["sites"] == [{
+            "id": str(site.id),
+            "name": "Assigned site",
+        }]
+        assert by_email["operator@example.test"]["sites"] == [{
+            "id": str(site.id),
+            "name": "Assigned site",
+        }]
+        assert "password_hash" not in str(users)
+        assert "secret-hash" not in str(users)
         db.drop_all()

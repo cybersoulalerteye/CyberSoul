@@ -11,8 +11,10 @@ from sqlalchemy import select
 from ..errors import ApiError
 from ..extensions import db
 from ..models import User
+from ..pagination import encode_cursor
 from ..repositories.auth import SiteRepository, UserRepository
-from ..repositories.incidents import IncidentRepository
+from ..schemas.incidents import IncidentSearch
+from ..services.incidents import IncidentService
 from ..schemas.auth import ChangePasswordRequest, CreateUserRequest, LoginRequest, PatchUserRequest
 from ..services.auth import AuthService
 from ..services.authorization import AuthorizationService
@@ -194,7 +196,33 @@ def patch_user(user_id: UUID):
 @require_site_scope
 def scoped_incidents(site_id: UUID):
     """Return incidents only from a site the current user may access."""
-    incidents = IncidentRepository(db.session).list_for_sites(g.allowed_site_ids)
-    rows = [incident for incident in incidents if incident.site_id == site_id]
-    return jsonify({"incidents": [{"id": row.short_code, "site_id": str(row.site_id),
-        "type": row.type, "priority": row.priority, "status": row.status} for row in rows]})
+    filters = validate_request(IncidentSearch, request.args.to_dict())
+    incidents = IncidentService(db.session).list_incidents(
+        g.allowed_site_ids,
+        status=filters.status,
+        label=filters.label,
+        priority=filters.priority,
+        site=site_id,
+        query=filters.q,
+        from_=filters.from_,
+        to=filters.to,
+        limit=filters.limit + 1,
+        cursor=filters.cursor,
+    )
+    has_more = len(incidents) > filters.limit
+    page = incidents[:filters.limit]
+    next_cursor = (
+        encode_cursor(page[-1].created_at, page[-1].id)
+        if has_more and page else None
+    )
+    return jsonify({
+        "incidents": [{
+            "id": row.short_code,
+            "site_id": str(row.site_id),
+            "type": row.type,
+            "priority": row.priority,
+            "status": row.status,
+        } for row in page],
+        "next_cursor": next_cursor,
+        "page_size": filters.limit,
+    })

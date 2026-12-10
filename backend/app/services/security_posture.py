@@ -77,9 +77,29 @@ def security_posture() -> dict:
             "details": "Uploads are validated and generated keys are stored privately; media routes authorize each request.",
         },
         {
+            "id": "application_tenant_scoping",
+            "status": "CONFIGURED",
+            "details": "Incident, evidence, and audit reads enforce organisation/site scope in the application and have cross-organisation denial tests; PostgreSQL RLS is not enabled.",
+        },
+        {
             "id": "organization_tenancy",
             "status": "REQUIRED",
-            "details": "Prototype organization scoping is not certified as production multi-tenancy.",
+            "details": "Application scoping is tested, but production multi-tenant isolation is not certified; PostgreSQL RLS and deployment validation remain planned.",
+        },
+        {
+            "id": "postgres_rls",
+            "status": "REQUIRED",
+            "details": "PostgreSQL Row-Level Security is planned and is not enabled.",
+        },
+        {
+            "id": "postgresql_migrations",
+            "status": "REQUIRED",
+            "details": "PostgreSQL migration compatibility is covered by CI; target-environment migration execution and review are not attested here.",
+        },
+        {
+            "id": "database_app_role",
+            "status": "REQUIRED",
+            "details": "A dedicated non-superuser application database role must be provisioned and verified for the deployment.",
         },
         {
             "id": "retention_and_deletion",
@@ -95,6 +115,31 @@ def security_posture() -> dict:
             "id": "audit_db_privileges",
             "status": "REQUIRED",
             "details": "Pilot runtime-role UPDATE/DELETE grants must be revoked and verified separately from database triggers.",
+        },
+        {
+            "id": "connection_pooling",
+            "status": "REQUIRED",
+            "details": "Deployment connection limits and pooling must be configured and verified for the target PostgreSQL service.",
+        },
+        {
+            "id": "slow_query_monitoring",
+            "status": "REQUIRED",
+            "details": "Slow-query logging and long-running query monitoring must be configured in the database deployment.",
+        },
+        {
+            "id": "retention_schedule",
+            "status": "REQUIRED",
+            "details": "The retention worker exists; its production schedule and operational logging must be verified by the operator.",
+        },
+        {
+            "id": "integrity_report_schedule",
+            "status": "REQUIRED",
+            "details": "The report-only integrity script exists; its recurring schedule and report review must be verified by the operator.",
+        },
+        {
+            "id": "encryption_at_rest",
+            "status": "REQUIRED",
+            "details": "Encryption at rest is a deployment-provider control and has not been verified for a target environment.",
         },
         {
             "id": "backup_restore",

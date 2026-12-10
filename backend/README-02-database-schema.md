@@ -90,7 +90,12 @@ Worker heartbeats retain a worker-name natural key.
 - Users belong to exactly one organisation. Admins/managers receive
   organisation-wide site access; operators/viewers are restricted to
   `user_sites` assignments. Assignment and API authorization tests cover
-  cross-site denial. Tenant isolation beyond this MVP scope is not claimed.
+  cross-site denial. Root tenant tables carry `org_id`; related tenant records
+  derive scope through their owning site, asset, incident, or rule. Cross-org
+  denial tests cover incident, evidence/media, and audit reads. This is
+  application-level enforcement, not database RLS; production multi-tenant
+  isolation remains REQUIRED. See
+  [database README 10](../database/README-10-multi-tenancy-row-level-isolation.md).
 - User emails are case-insensitively unique within an organisation. The current
   login API accepts email only; if it matches users in multiple organisations,
   authentication fails closed until an organisation-aware login flow exists.

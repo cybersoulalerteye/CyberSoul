@@ -68,7 +68,15 @@ explicit operator attestation; it is not a production certification.
 | TLS termination | REQUIRED until attested | Nginx template is provided; certificate, host, and TLS config require deployment validation |
 | Upload validation and safe generated paths | CONFIGURED | See [README 05](README-05-evidence-storage.md) |
 | Private media and per-request authorization | CONFIGURED | Media requests are authenticated, site-scoped, and audited |
-| Production-grade multi-tenancy | REQUIRED | Prototype organization scoping is not certified for tenant isolation |
+| Tested application org/site scoping | CONFIGURED | Incident, evidence/media, and audit paths have cross-organization denial tests |
+| Production-grade multi-tenancy / PostgreSQL RLS | REQUIRED | Application scoping is not a database boundary; RLS is planned and not enabled |
+| Dedicated least-privilege database role | REQUIRED | Deployment must verify non-superuser role and grants |
+| PostgreSQL target migration | REQUIRED | CI migration compatibility is not a target-environment migration attestation |
+| Connection pooling and limits | REQUIRED | Configure and verify for the target PostgreSQL deployment |
+| Slow-query monitoring | REQUIRED | Deployment configuration and review required |
+| Retention worker schedule | REQUIRED | Worker exists; production schedule is not attested |
+| Integrity report schedule | REQUIRED | Report script exists; production schedule is not attested |
+| Encryption at rest | REQUIRED | Must be verified with the deployment provider |
 | Retention and deletion | CONFIGURED | Raw detections are purged by policy; media deletion requires a different administrator's approval |
 | View, export, and change audit | CONFIGURED | Operational and media events are recorded with append-only ORM/database guards |
 | Pilot audit database grants | REQUIRED | Runtime role must not own the table or inherit UPDATE/DELETE grants; deployment must verify privileges |
@@ -89,13 +97,17 @@ Posture response example:
   },
   "controls": [
     {"id": "password_hashing", "status": "CONFIGURED", "details": "..."},
-    {"id": "tls_termination", "status": "REQUIRED", "details": "..."}
+    {"id": "application_tenant_scoping", "status": "CONFIGURED", "details": "..."},
+    {"id": "postgres_rls", "status": "REQUIRED", "details": "..."},
+    {"id": "encryption_at_rest", "status": "REQUIRED", "details": "..."}
   ]
 }
 ```
 
 Do not treat this endpoint as a vulnerability scan or as evidence that an
-operator attestation is true.
+operator attestation is true. The full database isolation plan and readiness
+checklist are documented in
+[database README 10](../database/README-10-multi-tenancy-row-level-isolation.md).
 
 ## Retention and reviewed deletion
 

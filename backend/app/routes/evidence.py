@@ -57,7 +57,9 @@ def _private_headers(response: Response) -> Response:
 
 
 def _send_asset(asset_id: UUID, *, thumbnail: bool):
-    asset = _service().get_for_media(asset_id, _allowed_sites())
+    asset = _service().get_for_media(
+        asset_id, _allowed_sites(), _actor().org_id
+    )
     download = not thumbnail and request.args.get("download", "false").lower() in {"1", "true", "yes"}
     storage = current_app.extensions["evidence_storage"]
     try:

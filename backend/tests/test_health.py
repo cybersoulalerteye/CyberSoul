@@ -104,7 +104,16 @@ def test_security_posture_reports_unverified_deployment_controls_as_required(
     assert controls["tls_termination"] == "REQUIRED"
     assert controls["backup_restore"] == "REQUIRED"
     assert controls["organization_tenancy"] == "REQUIRED"
+    assert controls["application_tenant_scoping"] == "CONFIGURED"
+    assert controls["postgres_rls"] == "REQUIRED"
+    assert controls["postgresql_migrations"] == "REQUIRED"
+    assert controls["database_app_role"] == "REQUIRED"
     assert controls["audit_db_privileges"] == "REQUIRED"
+    assert controls["connection_pooling"] == "REQUIRED"
+    assert controls["slow_query_monitoring"] == "REQUIRED"
+    assert controls["retention_schedule"] == "REQUIRED"
+    assert controls["integrity_report_schedule"] == "REQUIRED"
+    assert controls["encryption_at_rest"] == "REQUIRED"
 
 
 def test_security_posture_uses_current_deployment_attestations(

@@ -14,6 +14,12 @@ configuration and readiness status.
 
 The posture route is a transparent status summary, not a penetration test,
 compliance certification, or proof that deployment attestations are accurate.
+It reports tested application tenant scoping separately from production
+multi-tenant isolation: `application_tenant_scoping` may be `CONFIGURED` while
+`organization_tenancy` and `postgres_rls` remain `REQUIRED`. RLS is planned and
+is not currently enforced by the database. Dedicated database-role grants,
+pooling, slow-query monitoring, scheduled retention/integrity jobs, and
+encryption at rest remain `REQUIRED` until verified for a target deployment.
 Its `backups` object reports `last_successful_database_backup_at`,
 `last_successful_media_backup_at`, `database_backup_engine`, and
 `last_restore_test_at`. The `backup_restore` control is `CONFIGURED` only when

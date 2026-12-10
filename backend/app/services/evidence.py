@@ -149,9 +149,14 @@ class EvidenceService:
             "incidents": [IncidentService.serialize(incident) for incident in incidents],
         }
 
-    def get_for_media(self, asset_id: UUID, site_ids: set[UUID]) -> VideoAsset:
+    def get_for_media(
+        self, asset_id: UUID, site_ids: set[UUID], org_id: UUID,
+    ) -> VideoAsset:
         asset = self.assets.get_any(asset_id)
         if asset is None or asset.deleted_at is not None:
+            raise ApiError("evidence_not_found", "Evidence not found.", 404)
+        site = self.session.get(Site, asset.site_id)
+        if site is None or site.org_id != org_id:
             raise ApiError("evidence_not_found", "Evidence not found.", 404)
         if asset.site_id not in site_ids:
             raise ApiError("forbidden", "You do not have permission to access this evidence.", 403)

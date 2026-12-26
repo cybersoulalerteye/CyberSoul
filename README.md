@@ -16,21 +16,7 @@
 > [!IMPORTANT]
 > AlertEye is a prototype. It processes uploaded recorded video; live camera ingestion is not established. Detection output is not a finding of intent or wrongdoing. Operators review incident candidates, and the product makes no detector quality or prevention claim. Do not use this prototype as a life-safety notification system or with real customer footage without the required deployment, privacy, security, and operational controls.
 
-## The maroon palette
 
-The interface and this guide use a layered maroon palette, from deep wine surfaces to soft rose accents.
-
-| Shade | Hex | Swatch |
-| --- | --- | --- |
-| Ink | `#2C0B16` | <img alt="Ink maroon" src="https://img.shields.io/badge/-%20-2C0B16?style=flat-square"> |
-| Oxblood | `#3A1020` | <img alt="Oxblood" src="https://img.shields.io/badge/-%20-3A1020?style=flat-square"> |
-| Merlot | `#4A1026` | <img alt="Merlot" src="https://img.shields.io/badge/-%20-4A1026?style=flat-square"> |
-| Garnet | `#5B1730` | <img alt="Garnet" src="https://img.shields.io/badge/-%20-5B1730?style=flat-square"> |
-| Wine | `#6F1D3B` | <img alt="Wine" src="https://img.shields.io/badge/-%20-6F1D3B?style=flat-square"> |
-| Mulberry | `#842A4A` | <img alt="Mulberry" src="https://img.shields.io/badge/-%20-842A4A?style=flat-square"> |
-| Rosewood | `#9B3A5A` | <img alt="Rosewood" src="https://img.shields.io/badge/-%20-9B3A5A?style=flat-square"> |
-| Dusty rose | `#B25573` | <img alt="Dusty rose" src="https://img.shields.io/badge/-%20-B25573?style=flat-square"> |
-| Blush | `#D08096` | <img alt="Blush" src="https://img.shields.io/badge/-%20-D08096?style=flat-square"> |
 
 ## Contents
 

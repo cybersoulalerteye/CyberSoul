@@ -8,7 +8,7 @@ import argparse
 import json
 import sys
 import time
-import hashlib
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,6 +69,8 @@ def score_frame(ground_truth: list[dict], predictions: list[dict], iou_threshold
         matched_gt.add(gt_index)
         matched_predictions.add(pred_index)
         confusion[(ground_truth[gt_index]["label"], predictions[pred_index]["label"])] += 1
+        if ground_truth[gt_index]["label"] != predictions[pred_index]["label"]:
+            misclassified_gt.add(gt_index)
 
     counts: dict[str, Counter] = defaultdict(Counter)
     for gt_index, gt in enumerate(ground_truth):
@@ -81,7 +83,6 @@ def score_frame(ground_truth: list[dict], predictions: list[dict], iou_threshold
         if actual == predicted:
             counts[actual]["true_positive"] += amount
         else:
-            misclassified_gt.add(gt_index)
             counts[actual]["false_negative"] += amount
             counts[predicted]["false_positive"] += amount
     missed_indices = (set(range(len(ground_truth))) - matched_gt) | misclassified_gt
@@ -109,8 +110,14 @@ def _load_manifest(path: Path) -> dict:
             raise ValueError("Customer footage is evaluation-only; separate training consent is required")
     if not isinstance(manifest.get("dataset_version"), str) or not manifest["dataset_version"].strip():
         raise ValueError("Manifest field 'dataset_version' is required (DVC revision or equivalent)")
+    dvc_hash = manifest.get("dvc_hash")
+    if not isinstance(dvc_hash, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{64})(?:\.dir)?", dvc_hash):
+        raise ValueError("Manifest field 'dvc_hash' must be a DVC MD5/SHA-256 content hash")
     if not isinstance(manifest.get("labels_reference"), str) or not manifest["labels_reference"].strip():
         raise ValueError("Manifest field 'labels_reference' is required")
+    manifest.setdefault("site_context", manifest["dataset_name"])
+    if not isinstance(manifest["site_context"], str) or not manifest["site_context"].strip():
+        raise ValueError("Manifest field 'site_context' must be a non-empty string")
     frames = manifest.get("frames")
     if not isinstance(frames, list) or not frames:
         raise ValueError("Manifest must include at least one labelled frame")
@@ -126,13 +133,16 @@ def _load_manifest(path: Path) -> dict:
     return manifest
 
 
-def evaluate(video_path: Path, manifest: dict, detector: YoloDetector, iou_threshold: float) -> dict:
+def evaluate(video_path: Path, manifest: dict, detector: YoloDetector,
+             iou_threshold: float, *, include_per_frame: bool = False,
+             model_path: str | None = None) -> dict:
     frame_specs = {frame["frame_index"]: frame["annotations"] for frame in manifest["frames"]}
     labels = {annotation["label"] for annotations in frame_specs.values() for annotation in annotations}
     labels.update({"person", "vehicle", "other"})
     counts: dict[str, Counter] = defaultdict(Counter)
     confusion: Counter[tuple[str, str]] = Counter()
     missed_frames = []
+    per_frame = []
     inference_seconds = 0.0
     decoded_frames = 0
     inference_calls = 0
@@ -162,6 +172,10 @@ def evaluate(video_path: Path, manifest: dict, detector: YoloDetector, iou_thres
                 inference_calls += 1
                 gt = frame_specs[frame_index]
                 scored = score_frame(gt, list(predictions), iou_threshold)
+                if include_per_frame:
+                    per_frame.append({"frame_index": frame_index,
+                                      "labelled_instances": len(gt),
+                                      "predicted_instances": len(predictions)})
                 for label, values in scored["counts"].items():
                     counts[label].update(values)
                 confusion.update(scored["confusion"])
@@ -173,7 +187,10 @@ def evaluate(video_path: Path, manifest: dict, detector: YoloDetector, iou_thres
         capture.release()
     end_to_end_seconds = time.perf_counter() - end_to_end_started
 
+    evaluation_date = datetime.now(timezone.utc).date().isoformat()
     per_label = {}
+    qualified_results = {}
+    reliability_notes = []
     for label in sorted(labels | set(counts)):
         tp = counts[label]["true_positive"]
         fp = counts[label]["false_positive"]
@@ -181,13 +198,30 @@ def evaluate(video_path: Path, manifest: dict, detector: YoloDetector, iou_thres
         precision = tp / (tp + fp) if tp + fp else 0.0
         recall = tp / (tp + fn) if tp + fn else 0.0
         f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        support = tp + fn
+        estimate_status = (
+            "insufficient data for reliable estimate" if support < 100
+            else "sample count threshold met; results remain specific to this dataset and method"
+        )
+        if support < 100:
+            reliability_notes.append(f"{label}: insufficient data for reliable estimate ({support} labelled instances; minimum 100).")
         per_label[label] = {"true_positive": tp, "false_positive": fp, "false_negative": fn,
-                            "precision": precision, "recall": recall, "f1": f1}
+                            "labelled_instances": support,
+                            "precision": precision, "recall": recall, "f1": f1,
+                            "estimate_status": estimate_status}
+        qualified_results[label] = (
+            f"Precision {precision:.2f} on {support} labelled {label} instances in 1 recorded clip "
+            f"from {manifest['site_context']}, labelled using {manifest['labeling_method']}, "
+            f"evaluated {evaluation_date}."
+        )
 
     return {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "evaluation_date_utc": evaluation_date,
         "dataset": {"name": manifest["dataset_name"], "permission": manifest["permission"],
                     "source_type": manifest["source_type"], "dataset_version": manifest["dataset_version"],
+                    "dvc_hash": manifest["dvc_hash"].lower(),
+                    "site_context": manifest["site_context"], "clip_count": 1,
                     "labels_reference": manifest["labels_reference"],
                     "purpose": manifest["purpose"], "retention_until": manifest["retention_until"],
                     "deletion_process": manifest["deletion_process"],
@@ -197,12 +231,24 @@ def evaluate(video_path: Path, manifest: dict, detector: YoloDetector, iou_thres
         "method": {"matching": "greedy one-to-one IoU per reviewed frame; class-aware scoring after match",
                    "iou_threshold": iou_threshold,
                    "detector_threshold": detector.conf,
+                   "model_path": model_path or str(detector.model_path),
+                   "dataset_dvc_hash": manifest["dvc_hash"].lower(),
+                   "frame_sampling": "only manifest-listed reviewed frames; decoded in source order",
                    "limitations": ["Only frames listed in the manifest are scored.",
                                    "Unreviewed frames and incomplete labels can change these results.",
-                                   "This offline report is not a product accuracy claim."]},
-        "detector": {"model": detector.model_path.name, "device": detector.device,
+                                   "Results do not generalize to other sites, camera angles, lighting, or seasons.",
+                                   "Review labels measure incident workflow quality separately.",
+                                   "This offline report is internal-only and not a product accuracy claim."]},
+        "detector": {"model": detector.model_path.name, "model_path": model_path or str(detector.model_path), "device": detector.device,
                      "imgsz": detector.imgsz, "label_taxonomy": "person/vehicle/other"},
         "per_label": per_label,
+        "qualified_result_language": qualified_results,
+        "reliability_notes": reliability_notes,
+        "report_use": {"status": "internal_only", "external_approval_required": True},
+        "next_steps": ["Evaluate additional labelled clips from multiple sites and camera conditions.",
+                       "Increase reviewed instances to at least 100 for every reported label.",
+                       "Record label disagreement and repeat the evaluation on permitted pilot footage."],
+        "per_frame": per_frame if include_per_frame else None,
         "confusion_counts": {actual: {predicted: amount for (row_actual, predicted), amount in confusion.items()
                                        if row_actual == actual}
                              for actual in sorted({actual for actual, _ in confusion})},
@@ -217,12 +263,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, help="Local Ultralytics .pt/.onnx/OpenVINO model path")
     parser.add_argument("--labels", required=True, type=Path, help="JSON labelled-frame manifest")
-    parser.add_argument("--video", required=True, type=Path, help="Recorded video matching the manifest")
+    parser.add_argument("--footage", "--video", dest="footage", required=True, type=Path,
+                        help="Recorded video matching the labelled manifest")
     parser.add_argument("--iou", type=float, default=0.5, help="IoU match threshold (default: 0.5)")
     parser.add_argument("--conf", type=float, default=0.25, help="Detection threshold (default: 0.25)")
     parser.add_argument("--device", default="cpu", help="Ultralytics device, e.g. cpu or 0")
     parser.add_argument("--imgsz", type=int, default=640, help="Inference letterbox size")
     parser.add_argument("--output-dir", type=Path, default=Path("reports"))
+    parser.add_argument("--per-frame", action="store_true",
+                        help="Include detection counts for each reviewed frame")
     return parser
 
 
@@ -230,12 +279,13 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not 0 < args.iou <= 1:
         raise SystemExit("--iou must be in (0, 1]")
-    if not args.video.is_file() or not args.labels.is_file():
+    if not args.footage.is_file() or not args.labels.is_file():
         raise SystemExit("The video and labelled manifest must be local files")
     try:
         manifest = _load_manifest(args.labels)
         detector = YoloDetector(args.model, conf=args.conf, device=args.device, imgsz=args.imgsz)
-        report = evaluate(args.video, manifest, detector, args.iou)
+        report = evaluate(args.footage, manifest, detector, args.iou,
+                          include_per_frame=args.per_frame, model_path=args.model)
     except (ValueError, OSError, ImportError, json.JSONDecodeError) as exc:
         raise SystemExit(str(exc)) from exc
     args.output_dir.mkdir(parents=True, exist_ok=True)

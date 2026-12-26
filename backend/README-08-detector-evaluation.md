@@ -57,14 +57,26 @@ python -m scripts.evaluate_detector --model path/to/local-model.pt `
   --video path/to/recorded-sample.mp4 --labels path/to/labels.json --iou 0.5
 ```
 
-The JSON manifest must document dataset name, permission basis, labeling method,
-and reviewed frame annotations. Boxes use normalized `x1`, `y1`, `x2`, `y2`:
+The JSON manifest must document source type, permission basis, purpose, retention
+deadline, deletion process, private storage reference, dataset version (DVC
+revision or Git commit), label reference, labeling method, and reviewed frame
+annotations. Customer footage also requires the signed permission record
+reference, site owner, integrator, signature date, and `training_consent: false`.
+Use `ml/permission-template.md` and `ml/dataset-manifest.example.json`. Boxes
+use normalized `x1`, `y1`, `x2`, `y2`:
 
 ```json
 {
-  "dataset_name": "Site sample, review set A",
-  "permission": "Documented internal evaluation permission",
-  "labeling_method": "Two reviewers labeled sampled frames; disagreements adjudicated",
+  "dataset_name": "Synthetic sample, review set A",
+  "source_type": "synthetic",
+  "permission": "Synthetic fixture; no customer footage",
+  "purpose": "Offline detector evaluation",
+  "retention_until": "2030-01-01",
+  "deletion_process": "Remove local evaluation copy by deadline",
+  "storage_reference": "Private local evaluation storage",
+  "dataset_version": "git:<commit-sha-or-dvc-revision>",
+  "labels_reference": "labels.json in dataset version",
+  "labeling_method": "Two reviewers on 10% sample; disagreements adjudicated",
   "frames": [
     {"frame_index": 0, "annotations": [{"label": "person", "bbox": {"x1": 0.2, "y1": 0.1, "x2": 0.4, "y2": 0.9}}]},
     {"frame_index": 30, "annotations": []}
@@ -79,7 +91,8 @@ one-to-one at the requested IoU threshold. A matched box with the wrong class
 counts as a false negative for its labelled class and a false positive for the
 predicted class.
 
-The report contains per-label precision, recall, F1, TP/FP/FN counts, a class
+The report contains the dataset version, label reference, permission and
+retention metadata, per-label precision, recall, F1, TP/FP/FN counts, a class
 confusion table, missed frames, inference FPS, end-to-end elapsed seconds,
 dataset/permission/method, date, and limitations. It writes to
 `backend/reports/eval_<UTC-date>.json`; generated evaluation reports are
@@ -88,8 +101,16 @@ date, model, and limitations with every report. These results are specific to
 the labelled footage and stated method; they do not establish performance on
 other footage or make an in-product accuracy claim.
 
-No customer footage or model weights are included in this repository. Run the
-harness only on recorded footage with documented permission. This does not
+No customer footage or model weights are included in this repository. Keep
+actual footage and signed permission records in private access-controlled
+storage. Customer footage is evaluation-only; training requires separate
+explicit consent. Labels contain object classes and boxes only (no face
+recognition or PII extraction). The manifest and labels must share the same
+dataset version. Use a DVC-tracked private remote when available; until then,
+record the Git commit or equivalent immutable dataset revision. This prototype
+does not itself obtain signatures, enforce remote storage ACLs, or delete files
+on the retention date, so the named owner must complete and record those steps.
+Run the harness only on recorded footage with documented permission. This does not
 establish RTSP/ONVIF support or live inference.
 
 ## Tests

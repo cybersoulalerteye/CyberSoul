@@ -1,0 +1,16 @@
+{
+  "dataset_name": "Public or synthetic sample set",
+  "source_type": "synthetic",
+  "permission": "Synthetic fixture; no customer footage",
+  "purpose": "Offline detector evaluation",
+  "retention_until": "2030-01-01",
+  "deletion_process": "Remove local evaluation copy on or before retention deadline",
+  "storage_reference": "Private local evaluation storage; never Git",
+  "dataset_version": "git:<commit-sha-or-dvc-revision>",
+  "labels_reference": "labels.json in this dataset version; COCO JSON or YOLO txt",
+  "labeling_method": "Two reviewers on 10% sample; record agreement as context and adjudicate differences",
+  "frames": [
+    {"frame_index": 0, "annotations": [{"label": "person", "bbox": {"x1": 0.2, "y1": 0.1, "x2": 0.4, "y2": 0.9}}]},
+    {"frame_index": 30, "annotations": []}
+  ]
+}

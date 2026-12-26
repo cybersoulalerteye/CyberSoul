@@ -8,6 +8,7 @@ import argparse
 import json
 import sys
 import time
+import hashlib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93,6 +94,23 @@ def _load_manifest(path: Path) -> dict:
     for field in ("dataset_name", "permission", "labeling_method"):
         if not isinstance(manifest.get(field), str) or not manifest[field].strip():
             raise ValueError(f"Manifest field {field!r} is required")
+    source_type = manifest.get("source_type", "public")
+    if source_type not in {"public", "synthetic", "customer"}:
+        raise ValueError("source_type must be public, synthetic, or customer")
+    manifest["source_type"] = source_type
+    for field in ("purpose", "retention_until", "deletion_process", "storage_reference"):
+        if not isinstance(manifest.get(field), str) or not manifest[field].strip():
+            raise ValueError(f"Manifest field {field!r} is required")
+    if source_type == "customer":
+        for field in ("permission_document", "site_owner", "integrator", "permission_signed_at"):
+            if not isinstance(manifest.get(field), str) or not manifest[field].strip():
+                raise ValueError(f"Customer footage requires manifest field {field!r}")
+        if manifest.get("training_consent") is not False:
+            raise ValueError("Customer footage is evaluation-only; separate training consent is required")
+    if not isinstance(manifest.get("dataset_version"), str) or not manifest["dataset_version"].strip():
+        raise ValueError("Manifest field 'dataset_version' is required (DVC revision or equivalent)")
+    if not isinstance(manifest.get("labels_reference"), str) or not manifest["labels_reference"].strip():
+        raise ValueError("Manifest field 'labels_reference' is required")
     frames = manifest.get("frames")
     if not isinstance(frames, list) or not frames:
         raise ValueError("Manifest must include at least one labelled frame")
@@ -169,6 +187,11 @@ def evaluate(video_path: Path, manifest: dict, detector: YoloDetector, iou_thres
     return {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "dataset": {"name": manifest["dataset_name"], "permission": manifest["permission"],
+                    "source_type": manifest["source_type"], "dataset_version": manifest["dataset_version"],
+                    "labels_reference": manifest["labels_reference"],
+                    "purpose": manifest["purpose"], "retention_until": manifest["retention_until"],
+                    "deletion_process": manifest["deletion_process"],
+                    "storage_reference": manifest["storage_reference"],
                     "labeling_method": manifest["labeling_method"],
                     "labelled_frames": len(frame_specs), "decoded_frames": decoded_frames},
         "method": {"matching": "greedy one-to-one IoU per reviewed frame; class-aware scoring after match",

@@ -10,6 +10,8 @@ Backup and retention operations are defined in this
 [data lifecycle runbook](README-08-backups-restore-data-lifecycle.md).
 Index and query guidance is defined in
 [README 09](README-09-indexes-performance-query-conventions.md).
+Tenant boundaries and production isolation readiness are defined in
+[README 10](README-10-multi-tenancy-row-level-isolation.md).
 
 ## Engine strategy
 

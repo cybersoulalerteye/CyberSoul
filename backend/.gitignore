@@ -7,3 +7,6 @@ media/
 migrations/versions/__pycache__/
 .pytest_cache/
 reports/eval_*.json
+ml/models/*
+!ml/models/.gitkeep
+!ml/models/registry.json

@@ -14,6 +14,12 @@ configuration and readiness status.
 
 The posture route is a transparent status summary, not a penetration test,
 compliance certification, or proof that deployment attestations are accurate.
+It reports tested application tenant scoping separately from production
+multi-tenant isolation: `application_tenant_scoping` may be `CONFIGURED` while
+`organization_tenancy` and `postgres_rls` remain `REQUIRED`. RLS is planned and
+is not currently enforced by the database. Dedicated database-role grants,
+pooling, slow-query monitoring, scheduled retention/integrity jobs, and
+encryption at rest remain `REQUIRED` until verified for a target deployment.
 Its `backups` object reports `last_successful_database_backup_at`,
 `last_successful_media_backup_at`, `database_backup_engine`, and
 `last_restore_test_at`. The `backup_restore` control is `CONFIGURED` only when
@@ -51,6 +57,24 @@ memory; they are not intended for large pilot exports.
 Approval removes stored media irreversibly while retaining database metadata and
 audit history. A deletion request is not complete until its status is
 `completed`. Media access remains private and site-authorized.
+
+## Evidence sources and upload context
+
+`GET /api/sources` returns only registered sources visible to the signed-in
+user; `site_id` may be supplied to narrow the results. Evidence uploads require
+the selected site's UUID, not its display name. Optional `source_id` must
+belong to that site. Optional `captured_at` must include a timezone, and
+reviewer `notes` are limited to 1,000 characters. These fields are persisted
+with the asset and returned by the evidence metadata/list endpoints.
+
+Retry processing with `POST /api/jobs/{job_id}/retry`; retries are job-scoped
+and preserve the failed job's history. Evidence metadata includes the related
+job and incident records. Job and incident responses include `model_id`, which
+resolves to the append-only metadata in `ml/models/registry.json`. Detection
+provenance resolves through its processing job. Existing records without a
+recoverable job use `unknown-legacy-v1`. Provenance identifies the recorded
+processing path and does not make a quality claim. The private media route is
+`GET /api/evidence/{asset_id}/media`.
 
 ## Explicit product boundaries
 

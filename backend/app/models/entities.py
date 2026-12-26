@@ -159,6 +159,7 @@ class VideoAsset(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     duration_s: Mapped[Decimal | None] = mapped_column(Numeric)
     captured_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    notes: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = enum_column(
         "video_asset_status", "queued", "processing", "ready", "failed",
         default="queued", server_default="queued",
@@ -180,6 +181,10 @@ class ProcessingJob(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     video_asset_id: Mapped[UUID] = mapped_column(ForeignKey("video_assets.id"), nullable=False, index=True)
+    model_id: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="stub-v1",
+        server_default="unknown-legacy-v1", index=True,
+    )
     status: Mapped[str] = enum_column(
         "processing_job_status", "queued", "processing", "completed", "failed",
         default="queued", server_default="queued",
@@ -290,6 +295,13 @@ class Incident(Base):
     site_id: Mapped[UUID] = mapped_column(ForeignKey("sites.id"), nullable=False, index=True)
     source_id: Mapped[UUID | None] = mapped_column(ForeignKey("video_sources.id"), index=True)
     video_asset_id: Mapped[UUID | None] = mapped_column(ForeignKey("video_assets.id"), index=True)
+    processing_job_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("processing_jobs.id", ondelete="RESTRICT"), index=True
+    )
+    model_id: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="unknown-legacy-v1",
+        server_default="unknown-legacy-v1", index=True,
+    )
     rule_id: Mapped[UUID | None] = mapped_column(ForeignKey("rules.id"))
     rule_version: Mapped[int | None] = mapped_column(Integer)
     type: Mapped[str] = mapped_column(String(100), nullable=False)

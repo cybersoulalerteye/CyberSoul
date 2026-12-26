@@ -1,13 +1,14 @@
 """Flask application factory for the AlertEye backend."""
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from flask import Flask, g, session
 
-from .config import config_for_environment, validate_config
+from .config import config_for_environment, resolve_sample_fps, validate_config
 from .errors import register_error_handlers
 from .extensions import db, migrate
 
@@ -16,12 +17,24 @@ def create_app(config: Any | None = None) -> Flask:
     """Create the application; external services are not contacted at startup."""
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_object(config_for_environment())
+    if "FRAME_SAMPLE_FPS" in os.environ or "WORKER_SAMPLE_FPS" in os.environ:
+        sample_fps = resolve_sample_fps()
+        app.config["WORKER_SAMPLE_FPS"] = sample_fps
+        app.config["FRAME_SAMPLE_FPS"] = sample_fps
 
     if config is not None:
         if isinstance(config, dict):
             app.config.from_mapping(config)
+            if "FRAME_SAMPLE_FPS" in config and "WORKER_SAMPLE_FPS" not in config:
+                app.config["WORKER_SAMPLE_FPS"] = config["FRAME_SAMPLE_FPS"]
+            elif "WORKER_SAMPLE_FPS" in config and "FRAME_SAMPLE_FPS" not in config:
+                app.config["FRAME_SAMPLE_FPS"] = config["WORKER_SAMPLE_FPS"]
         else:
             app.config.from_object(config)
+            if hasattr(config, "FRAME_SAMPLE_FPS") and not hasattr(config, "WORKER_SAMPLE_FPS"):
+                app.config["WORKER_SAMPLE_FPS"] = config.FRAME_SAMPLE_FPS
+            elif hasattr(config, "WORKER_SAMPLE_FPS") and not hasattr(config, "FRAME_SAMPLE_FPS"):
+                app.config["FRAME_SAMPLE_FPS"] = config.WORKER_SAMPLE_FPS
 
     validate_config(app.config)
     app.config["SESSION_COOKIE_SECURE"] = bool(

@@ -103,7 +103,39 @@ def test_detection_group_submissions_create_one_incident(app, incident_records):
         assert first.id == second.id
         assert first.short_code == second.short_code
         assert service.serialize(first)["id"] == first.short_code
+        job = db.session.get(ProcessingJob, first.processing_job_id)
+        assert job is not None
+        assert first.model_id == job.model_id
+        assert service.serialize(first)["model_id"] == job.model_id
         assert db.session.query(Incident).count() == 1
+
+
+def test_incident_cannot_be_resolved_before_human_review(app, incident_records):
+    with app.app_context():
+        actor = incident_records["actor"]
+        site = incident_records["site"]
+        service = IncidentService(db.session)
+        incident, created = service.create(
+            actor,
+            {site.id},
+            site_id=site.id,
+            source_id=None,
+            video_asset_id=None,
+            detection_ids=[item.id for item in incident_records["detections"]],
+            clip_start_s=None,
+            clip_end_s=None,
+            incident_type="restricted_zone_intrusion",
+            ip="127.0.0.1",
+        )
+        assert created
+        assert incident.review_label is None
+        incident.status = "investigating"
+        db.session.commit()
+
+        with pytest.raises(ApiError) as error:
+            service.change_status(actor, incident, "resolved", "127.0.0.1")
+
+        assert error.value.code == "resolution_requires_label"
 
 
 def test_incident_cursor_uses_created_at_and_id_for_ties(app, incident_records):

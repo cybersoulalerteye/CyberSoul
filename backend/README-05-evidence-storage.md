@@ -13,9 +13,11 @@ ingestion is not implemented."
 
 | Method and route | Access | Behavior |
 | --- | --- | --- |
-| `POST /api/evidence` | Admin, Manager, Operator | Multipart `file`, `site_id`, optional `source_id`; returns queued asset and job IDs |
+| `POST /api/evidence` | Admin, Manager, Operator | Multipart `file`, `site_id`, optional `source_id`, timezone-aware `captured_at`, and `notes` (max 1,000 characters); returns queued asset and job IDs |
 | `GET /api/evidence` | Signed in | List with `site`, `source_id`, `status`, `q`, and `limit` filters |
 | `GET /api/evidence/:id` | Signed in with site access | Sanitized metadata, jobs, linked incidents |
+| `GET /api/sources` | Signed in | Site-scoped registered source list; optional `site_id` filter |
+| `POST /api/jobs/:id/retry` | Admin, Manager, Operator | Retries a failed processing job within the caller's site scope |
 | `GET /api/evidence/:id/media` | Signed in with site access | Streams recorded media after authorization |
 | `GET /api/evidence/:id/thumbnail` | Signed in with site access | Streams a private generated thumbnail when one exists |
 | `DELETE /api/evidence/:id` | Admin, Manager, Operator with site access | Requires a reason and creates a pending deletion request; media remains until a different admin approves |
@@ -57,6 +59,9 @@ After validation, the storage adapter writes the media. The database then
 creates the `video_assets` row and its `processing_jobs` row in one transaction.
 If that transaction fails, the newly written media is removed. The upload
 response reports `status: "queued"`; worker execution is a separate step.
+Capture time and reviewer notes are stored on the asset and returned as metadata.
+The worker records duration only when the source video reports a usable frame
+rate and frame count.
 
 `storage_key` is stored in the database and omitted from every API response.
 It is cleared after reviewed deletion or retention removes the media.
@@ -104,7 +109,8 @@ separately from the org-wide audit log.
 ## Migration and verification
 
 Revision `0004_private_evidence` adds `storage_key` and `deleted_at` to
-`video_assets`. Apply it with `alembic upgrade head` or
+`video_assets`; revision `0017_video_asset_notes` adds reviewer notes. Apply all
+revisions with `alembic upgrade head` or
 `flask --app wsgi db upgrade` from `backend/`.
 
 `tests/test_evidence.py` covers queued asset/job creation, content mismatch

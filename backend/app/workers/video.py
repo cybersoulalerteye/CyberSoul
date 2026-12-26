@@ -1,12 +1,14 @@
 """Polling worker for queued recorded-video processing jobs."""
 
 import logging
+import math
 import os
 import shutil
 import socket
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from threading import Event
 from typing import Any
@@ -15,10 +17,16 @@ from uuid import UUID
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from ..detection.adapters import SimpleIoUTracker, StubDetector, YoloDetector
+from ..detection.adapters import (
+    ByteTrackAdapter,
+    SimpleIoUTracker,
+    StubDetector,
+    YoloDetector,
+)
 from ..models import Detection, ProcessingJob, Site, User, VideoAsset, WorkerHeartbeat
 from ..repositories.auth import AuditRepository
 from ..services.rule_evaluation import RuleEvaluationService
+from ..services.model_registry import ModelRegistry
 from ..storage.adapters import EvidenceStorage
 
 logger = logging.getLogger(__name__)
@@ -34,22 +42,28 @@ class VideoJobWorker:
     """Claim and process one queued job at a time on this worker instance."""
 
     def __init__(self, session: Session, storage: EvidenceStorage, *, detector_backend: str = "stub",
-                 detector_model_path: str | None = None, detector_conf: float = 0.25,
+                 detector_model_path: str | None = None, detector_fixture_path: str | None = None,
+                 detector_conf: float = 0.25,
                  detector_device: str = "cpu", detector_imgsz: int = 640, sample_fps: float = 2,
+                 tracker_backend: str = "none",
                  max_attempts: int = 3, progress_every: int = 10,
                  worker_id: str | None = None) -> None:
         self.session = session
         self.storage = storage
         self.detector_backend = detector_backend
         self.detector_model_path = detector_model_path
+        self.detector_fixture_path = detector_fixture_path
         self.detector_conf = detector_conf
         self.detector_device = detector_device
         self.detector_imgsz = detector_imgsz
+        self.tracker_backend = tracker_backend
         self.sample_fps = sample_fps
         self.max_attempts = max_attempts
         self.progress_every = max(1, progress_every)
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
         self._detector_instance = None
+        self._detector_instances: dict[str, Any] = {}
+        self.model_registry = ModelRegistry()
         if sample_fps <= 0 or max_attempts < 1:
             raise ValueError("Worker sample rate and max attempts must be positive")
 
@@ -59,7 +73,8 @@ class VideoJobWorker:
             self._heartbeat(None)
             return False
         logger.info("processing_job_claimed", extra={"job_id": str(job.id), "asset_id": str(job.video_asset_id),
-                                                      "attempt": job.attempts, "worker_id": self.worker_id})
+                                                      "attempt": job.attempts, "model_id": job.model_id,
+                                                      "worker_id": self.worker_id})
         try:
             self._process(job.id)
             return True
@@ -116,8 +131,8 @@ class VideoJobWorker:
 
         self.session.execute(delete(Detection).where(Detection.processing_job_id == job.id))
         self.session.commit()
-        detector = self._detector()
-        tracker = SimpleIoUTracker()
+        detector = self._detector(job.model_id)
+        tracker = self._tracker()
         extension = Path(asset.filename).suffix.lower()
         if extension not in {".mp4", ".mov", ".webm"}:
             raise WorkerFailure("unsupported_video")
@@ -150,10 +165,13 @@ class VideoJobWorker:
                 if not capture.isOpened():
                     raise WorkerFailure("unreadable_video")
                 fps = float(capture.get(cv2.CAP_PROP_FPS) or 0)
-                if fps <= 0:
+                source_fps_available = math.isfinite(fps) and fps > 0
+                if not source_fps_available:
                     fps = self.sample_fps
                     warnings.add("source_fps_unavailable")
                 frame_total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                if source_fps_available and frame_total > 0:
+                    asset.duration_s = Decimal(str(frame_total / fps))
                 stride = max(1, round(fps / self.sample_fps))
                 frame_index = 0
                 while True:
@@ -167,7 +185,9 @@ class VideoJobWorker:
                     if frame_index % stride == 0:
                         sampled_frames += 1
                         try:
-                            raw_detections = self._validate_detections(detector.detect(frame))
+                            raw_detections = self._validate_detections(
+                                detector.detect(frame, frame_index / fps)
+                            )
                             detector_successes += 1
                         except Exception as exc:
                             detector_errors += 1
@@ -176,7 +196,7 @@ class VideoJobWorker:
                                                                             "frame_ts_s": frame_index / fps,
                                                                             "error_type": type(exc).__name__})
                             raw_detections = []
-                        tracked = tracker.update(raw_detections)
+                        tracked = tracker.update(raw_detections, frame)
                         for item in tracked:
                             box = item["bbox"]
                             batch.append(Detection(
@@ -195,9 +215,9 @@ class VideoJobWorker:
                             self.session.add_all(batch)
                             self.session.commit()
                             batch.clear()
+                        if sampled_frames % self.progress_every == 0:
+                            self._update_progress(job.id, frame_index, frame_total)
                     frames_processed += 1
-                    if sampled_frames and sampled_frames % self.progress_every == 0:
-                        self._update_progress(job.id, frame_index, frame_total)
                     frame_index += 1
             finally:
                 capture.release()
@@ -226,7 +246,8 @@ class VideoJobWorker:
             object_id=str(job.id), user_id=job.requested_by_user_id,
             org_id=site.org_id if site else None, ip=None,
             details={"frames_processed": frames_processed, "sampled_frames": sampled_frames,
-                     "detection_count": detections_count, "warnings": sorted(warnings)},
+                     "detection_count": detections_count, "warnings": sorted(warnings),
+                     "model_id": job.model_id},
         )
         self._heartbeat(None)
         self.session.commit()
@@ -237,7 +258,7 @@ class VideoJobWorker:
             if actor:
                 try:
                     result = RuleEvaluationService(self.session).evaluate_asset(
-                        actor, {asset.site_id}, asset.id,
+                        actor, {asset.site_id}, asset.id, processing_job_id=job.id,
                     )
                     incidents_created = sum(int(item["created"]) for item in result)
                 except Exception as exc:
@@ -259,19 +280,33 @@ class VideoJobWorker:
                                                          "frames_processed": frames_processed,
                                                          "sampled_frames": sampled_frames,
                                                          "detections": detections_count,
+                                                         "model_id": job.model_id,
                                                          "incidents_created": incidents_created,
                                                          "warnings": sorted(warnings),
                                                          "worker_id": self.worker_id})
 
-    def _detector(self):
-        if self._detector_instance is not None:
+    def _tracker(self):
+        if self.tracker_backend == "none":
+            return SimpleIoUTracker()
+        elif self.tracker_backend == "bytetrack":
+            try:
+                return ByteTrackAdapter(frame_rate=self.sample_fps)
+            except ImportError as exc:
+                raise WorkerFailure("tracker_unavailable") from exc
+        raise WorkerFailure("tracker_unavailable")
+
+    def _detector(self, model_id: str = "stub-v1"):
+        if model_id == "stub-v1" and self._detector_instance is not None:
             return self._detector_instance
+        if model_id in self._detector_instances:
+            return self._detector_instances[model_id]
         try:
-            if self.detector_backend == "stub":
-                self._detector_instance = StubDetector()
-            elif self.detector_backend == "yolo":
-                self._detector_instance = YoloDetector(
-                    self.detector_model_path, conf=self.detector_conf,
+            spec = self.model_registry.model_spec(model_id)
+            if spec.get("format") == "stub":
+                detector = StubDetector(self.detector_fixture_path)
+            elif spec.get("format") in {"onnx", "pt", "openvino"}:
+                detector = YoloDetector(
+                    spec["resolved_path"], conf=self.detector_conf,
                     device=self.detector_device, imgsz=self.detector_imgsz,
                 )
             else:
@@ -280,7 +315,10 @@ class VideoJobWorker:
             if isinstance(exc, WorkerFailure):
                 raise
             raise WorkerFailure("detector_unavailable") from exc
-        return self._detector_instance
+        self._detector_instances[model_id] = detector
+        if model_id == "stub-v1":
+            self._detector_instance = detector
+        return detector
 
     @staticmethod
     def _validate_detections(values: Any) -> list[dict]:
@@ -297,8 +335,15 @@ class VideoJobWorker:
             x1, y1, x2, y2 = (float(bbox[key]) for key in ("x1", "y1", "x2", "y2"))
             if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
                 continue
-            result.append({"label": label[:100], "confidence": confidence,
-                           "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}})
+            detection = {
+                "label": label[:100],
+                "confidence": confidence,
+                "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+            }
+            tracker_id = item.get("tracker_id")
+            if isinstance(tracker_id, str) and tracker_id.strip() and len(tracker_id) <= 100:
+                detection["tracker_id"] = tracker_id
+            result.append(detection)
         return result
 
     def _update_progress(self, job_id: UUID, frame_index: int, total_frames: int) -> None:
@@ -359,10 +404,12 @@ def run_worker_loop(app, worker_number: int, stop: Event) -> None:
             db.session, app.extensions["evidence_storage"],
             detector_backend=app.config["DETECTOR_BACKEND"],
             detector_model_path=app.config.get("DETECTOR_MODEL_PATH"),
+            detector_fixture_path=app.config.get("DETECTOR_FIXTURE_PATH"),
             detector_conf=app.config["DETECTOR_CONF"],
             detector_device=app.config["DETECTOR_DEVICE"],
             detector_imgsz=app.config["DETECTOR_IMGSZ"],
-            sample_fps=app.config["WORKER_SAMPLE_FPS"],
+            tracker_backend=app.config["TRACKER_BACKEND"],
+            sample_fps=app.config.get("FRAME_SAMPLE_FPS", app.config["WORKER_SAMPLE_FPS"]),
             max_attempts=app.config["WORKER_MAX_ATTEMPTS"],
             progress_every=app.config["WORKER_PROGRESS_EVERY"],
             worker_id=f"{socket.gethostname()}-{os.getpid()}-{worker_number}",

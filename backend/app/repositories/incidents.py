@@ -6,7 +6,15 @@ from datetime import datetime
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, load_only
 
-from ..models import Detection, Evidence, Incident, IncidentAction, ProcessingJob, VideoAsset
+from ..models import (
+    Detection,
+    Evidence,
+    Incident,
+    IncidentAction,
+    ProcessingJob,
+    Site,
+    VideoAsset,
+)
 
 
 class IncidentRepository:
@@ -29,7 +37,14 @@ class IncidentRepository:
     ) -> list[Incident]:
         if not site_ids:
             return []
-        statement = select(Incident).where(Incident.site_id.in_(site_ids))
+        statement = (
+            select(Incident)
+            .join(Site, Incident.site_id == Site.id)
+            .where(
+                Incident.site_id.in_(site_ids),
+                Incident.org_id == Site.org_id,
+            )
+        )
         if status:
             statement = statement.where(Incident.status == status)
         if label:
@@ -81,16 +96,30 @@ class IncidentRepository:
     def get_for_sites(self, incident_id: str, site_ids: set[UUID]) -> Incident | None:
         if not site_ids:
             return None
-        return self.session.scalar(select(Incident).where(
-            Incident.short_code == incident_id, Incident.site_id.in_(site_ids)))
+        return self.session.scalar(
+            select(Incident)
+            .join(Site, Incident.site_id == Site.id)
+            .where(
+                Incident.short_code == incident_id,
+                Incident.site_id.in_(site_ids),
+                Incident.org_id == Site.org_id,
+            )
+        )
 
     def get_by_dedupe_group_key_for_sites(
         self, dedupe_group_key: str, site_ids: set[UUID]
     ) -> Incident | None:
         if not site_ids:
             return None
-        return self.session.scalar(select(Incident).where(
-            Incident.dedupe_group_key == dedupe_group_key, Incident.site_id.in_(site_ids)))
+        return self.session.scalar(
+            select(Incident)
+            .join(Site, Incident.site_id == Site.id)
+            .where(
+                Incident.dedupe_group_key == dedupe_group_key,
+                Incident.site_id.in_(site_ids),
+                Incident.org_id == Site.org_id,
+            )
+        )
 
 
 class DetectionRepository:
@@ -197,8 +226,13 @@ class IncidentForAssetRepository:
         if not site_ids:
             return []
         return list(self.session.scalars(
-            select(Incident).where(Incident.video_asset_id == asset_id,
-                                   Incident.site_id.in_(site_ids))
+            select(Incident)
+            .join(Site, Incident.site_id == Site.id)
+            .where(
+                Incident.video_asset_id == asset_id,
+                Incident.site_id.in_(site_ids),
+                Incident.org_id == Site.org_id,
+            )
             .options(load_only(
                 Incident.id,
                 Incident.short_code,

@@ -45,7 +45,14 @@ class ReportService:
         sites = self.sites_for(actor, allowed, site)
         if not sites:
             return []
-        query = select(Incident).where(Incident.site_id.in_(sites))
+        query = (
+            select(Incident)
+            .join(Site, Incident.site_id == Site.id)
+            .where(
+                Incident.site_id.in_(sites),
+                Incident.org_id == Site.org_id,
+            )
+        )
         if start:
             query = query.where(Incident.created_at >= parse_time(start))
         if end:
@@ -92,7 +99,12 @@ class ReportService:
                 and_(
                     AuditLog.object_type == "incident",
                     AuditLog.object_id.in_(
-                        select(Incident.short_code).where(Incident.site_id.in_(sites))
+                        select(Incident.short_code)
+                        .join(Site, Incident.site_id == Site.id)
+                        .where(
+                            Incident.site_id.in_(sites),
+                            Incident.org_id == Site.org_id,
+                        )
                     ),
                 ),
                 and_(
@@ -118,13 +130,20 @@ class ReportService:
                             Evidence,
                             Evidence.incident_id == Incident.id,
                             Incident.site_id.in_(sites),
-                        ).select_from(Evidence).join(Incident)
+                            Incident.org_id == Site.org_id,
+                        ).select_from(Evidence)
+                        .join(Incident)
+                        .join(Site, Incident.site_id == Site.id)
                     ),
                 ),
                 and_(
                     AuditLog.object_type == "rule",
                     audit_object_id.in_(
-                        uuid_ids(Rule, Rule.site_id.in_(sites))
+                        uuid_ids(
+                            Rule,
+                            Rule.site_id.in_(sites),
+                            Rule.org_id == Site.org_id,
+                        ).select_from(Rule).join(Site, Rule.site_id == Site.id)
                     ),
                 ),
                 and_(

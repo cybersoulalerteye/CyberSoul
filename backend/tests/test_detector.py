@@ -5,6 +5,7 @@ import logging
 import sys
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -117,6 +118,40 @@ def test_yolo_adapter_matches_stub_contract_and_warms_up(tmp_path, monkeypatch, 
         if record.message == "detector_non_target_classes_dropped"
     )
     assert dropped_log.count == 2
+
+
+def test_yolo_adapter_returns_structured_detections_for_short_clip(tmp_path, monkeypatch):
+    model_file = tmp_path / "detector.onnx"
+    model_file.write_bytes(b"test model placeholder")
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=_FakeYolo))
+    clip_path = tmp_path / "short-clip.mp4"
+    writer = cv2.VideoWriter(
+        str(clip_path), cv2.VideoWriter_fourcc(*"mp4v"), 5.0, (64, 48)
+    )
+    assert writer.isOpened()
+    try:
+        for index in range(3):
+            writer.write(np.full((48, 64, 3), index * 20, dtype=np.uint8))
+    finally:
+        writer.release()
+
+    detector = YoloDetector(str(model_file), conf=0.35, device="cpu", imgsz=64)
+    capture = cv2.VideoCapture(str(clip_path))
+    frame_detections = []
+    try:
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            frame_detections.append(detector.detect(frame, len(frame_detections) / 5.0))
+    finally:
+        capture.release()
+
+    assert len(frame_detections) == 3
+    assert all([item["label"] for item in detections] == ["person", "vehicle"]
+               for detections in frame_detections)
+    assert all({"label", "confidence", "bbox"} == set(item)
+               for detections in frame_detections for item in detections)
 
 
 def test_stub_detector_looks_up_and_interpolates_fixture_events(tmp_path):

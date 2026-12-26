@@ -302,6 +302,8 @@ def test_confidence_stored_on_detections_not_used_for_incident_priority(
                 .filter_by(video_asset_id=asset.id)
                 .one()
             )
+            assert incident.processing_job_id == job.id
+            assert incident.model_id == job.model_id
             assert not hasattr(incident, "confidence")
             priorities.append(incident.priority)
             reasons.append(incident.priority_reason)

@@ -19,7 +19,7 @@ export function PriorityExplanation({ reason, factors = [] }: { reason: string; 
 }
 
 export function DataProvenanceBadge({ kind = "Mock" }: { kind?: "Mock" | "Sample" | "Live-tested" }) {
-  return <span className={`data-provenance data-provenance--${kind.toLowerCase().replaceAll("-", "")}`} title={`Data provenance: ${kind}`}>{kind}</span>;
+  return <span className={`data-provenance data-provenance--${kind.toLowerCase().replace(/-/g, "")}`} title={`Data provenance: ${kind}`}>{kind}</span>;
 }
 
 export function MetricDefinition({ name, value, definition }: { name: string; value: ReactNode; definition: string }) {

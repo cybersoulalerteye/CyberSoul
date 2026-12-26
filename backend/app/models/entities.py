@@ -78,6 +78,16 @@ class User(Base):
     org_id: Mapped[UUID] = mapped_column(ForeignKey("organisations.id"), nullable=False, index=True)
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    verification_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verification_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    verification_sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    verification_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     role: Mapped[str] = enum_column("user_role", "admin", "manager", "operator", "viewer")
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
@@ -89,7 +99,9 @@ class User(Base):
 
     __table_args__ = (
         Index("ix_users_role", "role"),
+        Index("uq_users_lower_email", func.lower(email), unique=True),
         Index("uq_users_org_lower_email", "org_id", func.lower(email), unique=True),
+        Index("uq_users_google_sub", "google_sub", unique=True),
     )
 
 

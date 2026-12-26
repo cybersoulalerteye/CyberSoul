@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, Eye, FileClock, ShieldAlert } from "lucide-react";
+import { ArrowLeft, FileClock, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button, DataProvenanceBadge, Field, Input, Modal, Select, Textarea } from "@frontend/components/ui";
 

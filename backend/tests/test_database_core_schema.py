@@ -12,33 +12,25 @@ from app.repositories.auth import UserRepository
 from app.services.auth import AuthService
 
 
-def test_email_uniqueness_is_case_insensitive_within_organisation(app) -> None:
+def test_email_uniqueness_is_case_insensitive_across_organisations(app) -> None:
     with app.app_context():
         db.create_all()
         first_org = Organisation(name="First")
         second_org = Organisation(name="Second")
         db.session.add_all([first_org, second_org])
         db.session.flush()
-        db.session.add_all([
-            User(
-                org_id=first_org.id,
-                email="operator@example.test",
-                password_hash="hash",
-                role="operator",
-            ),
-            User(
-                org_id=second_org.id,
-                email="operator@example.test",
-                password_hash="hash",
-                role="operator",
-            ),
-        ])
+        user = User(
+            org_id=first_org.id,
+            email="operator@example.test",
+            password_hash="hash",
+            role="operator",
+        )
+        db.session.add(user)
         db.session.commit()
-        assert all(user.is_active for user in db.session.query(User).all())
-        assert UserRepository(db.session).by_email(" OPERATOR@example.test ") is None
+        assert UserRepository(db.session).by_email(" OPERATOR@example.test ").id == user.id
 
         db.session.add(User(
-            org_id=first_org.id,
+            org_id=second_org.id,
             email="OPERATOR@example.test",
             password_hash="hash",
             role="operator",

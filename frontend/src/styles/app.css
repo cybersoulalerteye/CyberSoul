@@ -229,6 +229,121 @@
   background: var(--label-genuine);
 }
 
+.login-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background: var(--bg);
+  padding: 24px;
+}
+
+.login-card {
+  display: grid;
+  width: min(100%, 400px);
+  gap: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: 28px;
+}
+
+.login-card h1,
+.login-card p {
+  margin: 0;
+}
+
+.login-card > p {
+  color: var(--text-muted);
+}
+
+.login-card .button {
+  width: 100%;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  height: 1px;
+  flex: 1;
+  background: var(--border);
+  content: "";
+}
+
+.google-signin-button {
+  display: flex;
+  min-height: 42px;
+  justify-content: center;
+}
+
+.auth-provider-note,
+.auth-switch {
+  margin: 0;
+  text-align: center;
+}
+
+.auth-provider-note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.auth-switch {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.auth-switch a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.auth-error {
+  color: var(--danger, #b42318);
+}
+
+.password-field-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.password-field-controls .input {
+  min-width: 0;
+  flex: 1;
+}
+
+.password-field-controls .button {
+  width: auto;
+  flex: none;
+}
+
+.auth-text-button {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 0;
+  cursor: pointer;
+}
+
+.topbar-error {
+  position: absolute;
+  top: 56px;
+  right: 16px;
+  border: 1px solid var(--label-false-positive);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--label-false-positive);
+  padding: 8px 12px;
+}
+
 .main-content {
   min-width: 0;
   flex: 1;

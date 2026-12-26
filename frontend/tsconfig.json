@@ -14,7 +14,13 @@
     "paths": {
       "@frontend/*": ["src/*"],
       "@monitoring/*": ["../monitoring/src/*"],
-      "@security/*": ["../security/frontend/*"]
+      "@security/*": ["../security/frontend/*"],
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-dom": ["./node_modules/@types/react-dom/index.d.ts"],
+      "react-dom/*": ["./node_modules/@types/react-dom/*"],
+      "react-router-dom": ["./node_modules/react-router-dom/dist/index.d.ts"],
+      "lucide-react": ["./node_modules/lucide-react/dist/lucide-react.d.ts"]
     },
     "jsx": "react-jsx",
     "strict": true,

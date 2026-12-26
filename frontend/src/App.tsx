@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { ClipboardList, Search } from "lucide-react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { ClipboardList } from "lucide-react";
 import { AppShell } from "./components/shell/AppShell";
 import { DashboardPage } from "./pages/DashboardPage";
 import { IncidentDetailPage } from "./pages/IncidentDetailPage";
@@ -10,6 +10,9 @@ import { SourcesPage } from "./pages/SourcesPage";
 import { RulesPage } from "./pages/RulesPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
+import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { SecurityPage } from "@security/pages/SecurityPage";
 import { SecurityAuthPage } from "@security/pages/SecurityAuthPage";
 import { SecurityEncryptionPage } from "@security/pages/SecurityEncryptionPage";
@@ -52,6 +55,7 @@ import {
   Textarea,
   Toast,
 } from "./components/ui";
+import { useAuth } from "./auth/AuthContext";
 
 function PageHeading({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
   return (
@@ -62,27 +66,6 @@ function PageHeading({ title, description, action }: { title: string; descriptio
       </div>
       {action}
     </div>
-  );
-}
-
-const navPages: Record<string, { title: string; description: string }> = {
-  "/evidence": { title: "Evidence", description: "Search and review captured evidence." },
-  "/sources": { title: "Sources", description: "Manage cameras and monitored sites." },
-  "/rules": { title: "Rules", description: "Configure detection and alerting rules." },
-  "/reports": { title: "Reports", description: "Operational trends and activity summaries." },
-  "/settings": { title: "Settings", description: "Manage your workspace preferences." },
-};
-
-function PlaceholderPage({ title, description }: { title: string; description: string }) {
-  return (
-    <>
-      <PageHeading title={title} description={description} />
-      <EmptyState
-        icon={<Search size={20} strokeWidth={1.5} />}
-        title={`No ${title.toLowerCase()} to show`}
-        description="When activity is available, it will appear here."
-      />
-    </>
   );
 }
 
@@ -194,16 +177,15 @@ function ComponentsPage() {
   );
 }
 
-function RoutedPage() {
-  const { pathname } = useLocation();
-  const page = navPages[pathname];
-  return page ? <PlaceholderPage {...page} /> : <Navigate to="/dashboard" replace />;
-}
-
 export default function App() {
+  const { user, loading } = useAuth();
+  if (loading) return <main className="login-page" aria-busy="true">Checking session…</main>;
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <LoginPage />} />
+      <Route path="/signup" element={user ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
+      <Route path="/verify-email" element={user ? <Navigate to="/dashboard" replace /> : <VerifyEmailPage />} />
+      <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="monitor" element={<MonitorPage />} />
@@ -233,8 +215,8 @@ export default function App() {
         <Route path="security/recovery" element={<SecurityRecoveryPage />} />
         <Route path="security/integrations" element={<SecurityIntegrationsPage />} />
         <Route path="dev/components" element={<ComponentsPage />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
   );
 }

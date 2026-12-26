@@ -9,7 +9,6 @@ type LabelKey = "genuine" | "false-positive" | "duplicate" | "uncertain";
 const labelNames: Record<LabelKey, string> = { genuine: "Genuine", "false-positive": "False positive", duplicate: "Duplicate", uncertain: "Uncertain" };
 const labelKeys: LabelKey[] = ["genuine", "false-positive", "duplicate", "uncertain"];
 const colors: Record<LabelKey, string> = { genuine: "#16a34a", "false-positive": "#dc2626", duplicate: "#64748b", uncertain: "#d97706" };
-const dt = new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" });
 const shortNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const sampleSeconds = (item: IncidentSummary, index: number) => item.review_label ? 25 + ((index * 47 + Number(item.id.slice(-2))) % 5100) : null;
 const median = (values: number[]) => { if (!values.length) return null; const sorted = [...values].sort((a, b) => a - b); const middle = Math.floor(sorted.length / 2); return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2; };

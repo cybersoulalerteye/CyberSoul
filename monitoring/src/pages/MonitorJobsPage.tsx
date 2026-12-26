@@ -6,8 +6,6 @@ import { JobStatusBadge, LiveDot, MetricWithDefinition, PipelineBoundaryNotice }
 
 type JobStatus = "queued" | "processing" | "completed" | "failed";
 type Job = { id: string; evidence: EvidenceRecord; status: JobStatus; queuedAt: string; startedAt: string | null; completedAt: string | null; duration: number | null; progress: number; errorCode: string | null; retrySupported: boolean; logs: { at: string; message: string }[] };
-const sourceType = (record: EvidenceRecord) => record.file_name.split(".").pop()?.toUpperCase() || "VIDEO";
-const now = Date.now();
 const seed: Job[] = initialMockEvidence.map((evidence, index) => {
   const status: JobStatus = evidence.status === "ready" ? "completed" : evidence.status;
   const queuedAt = evidence.uploaded_at;

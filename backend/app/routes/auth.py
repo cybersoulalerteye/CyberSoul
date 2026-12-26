@@ -2,11 +2,15 @@
 
 from collections import defaultdict, deque
 from functools import wraps
+import json
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from uuid import UUID
 
-from flask import Blueprint, g, jsonify, request, session
+from flask import Blueprint, current_app, g, jsonify, request, session
 from sqlalchemy import select
 from ..errors import ApiError
 from ..extensions import db
@@ -15,7 +19,16 @@ from ..pagination import encode_cursor
 from ..repositories.auth import SiteRepository, UserRepository
 from ..schemas.incidents import IncidentSearch
 from ..services.incidents import IncidentService
-from ..schemas.auth import ChangePasswordRequest, CreateUserRequest, LoginRequest, PatchUserRequest
+from ..schemas.auth import (
+    ChangePasswordRequest,
+    CreateUserRequest,
+    GoogleLoginRequest,
+    LoginRequest,
+    PatchUserRequest,
+    ResendVerificationRequest,
+    RegisterRequest,
+    VerifyEmailRequest,
+)
 from ..services.auth import AuthService
 from ..services.authorization import AuthorizationService
 from .validation import validate_request
@@ -27,6 +40,59 @@ _attempts: dict[str, deque[float]] = defaultdict(deque)
 _attempt_lock = Lock()
 _WINDOW_SECONDS = 15 * 60
 _ATTEMPT_LIMIT = 5
+
+
+def _start_session(user: User) -> dict:
+    session.clear()
+    session["user_id"] = str(user.id)
+    session.permanent = True
+    return {"authenticated": True, **AuthService(db.session).public_user(user)}
+
+
+def _auth_service() -> AuthService:
+    return AuthService(
+        db.session,
+        otp_secret=str(current_app.config["SECRET_KEY"]),
+        smtp_config={
+            "host": current_app.config.get("SMTP_HOST", ""),
+            "port": current_app.config.get("SMTP_PORT", 587),
+            "sender": current_app.config.get("SMTP_SENDER", ""),
+            "username": current_app.config.get("SMTP_USERNAME", ""),
+            "password": current_app.config.get("SMTP_PASSWORD", ""),
+            "use_ssl": current_app.config.get("SMTP_USE_SSL", False),
+            "starttls": current_app.config.get("SMTP_STARTTLS", True),
+        },
+    )
+
+
+def _verify_google_credential(credential: str, client_id: str) -> dict[str, str]:
+    """Ask Google's tokeninfo endpoint to verify the browser ID token."""
+    url = "https://oauth2.googleapis.com/tokeninfo?" + urlencode({"id_token": credential})
+    try:
+        with urlopen(Request(url, headers={"Accept": "application/json"}), timeout=5) as response:
+            claims = json.loads(response.read())
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+        raise ApiError("invalid_google_credential", "Google sign-in could not be verified.", 401) from exc
+    if not isinstance(claims, dict):
+        raise ApiError("invalid_google_credential", "Google sign-in could not be verified.", 401)
+
+    try:
+        expires_at = float(claims.get("exp", "0"))
+    except (TypeError, ValueError):
+        expires_at = 0
+    email_verified = claims.get("email_verified")
+    verified_email = email_verified is True or email_verified == "true"
+    if (
+        claims.get("aud") != client_id
+        or claims.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}
+        or expires_at <= time()
+        or not verified_email
+        or not isinstance(claims.get("email"), str)
+        or not isinstance(claims.get("sub"), str)
+        or not claims["sub"].strip()
+    ):
+        raise ApiError("invalid_google_credential", "Google sign-in could not be verified.", 401)
+    return {"email": claims["email"], "sub": claims["sub"]}
 
 
 def _client_ip() -> str | None:
@@ -119,10 +185,49 @@ def login():
             _record_failed_attempt(ip)
         raise
     _clear_failed_attempts(ip)
-    session.clear()
-    session["user_id"] = str(user.id)
-    session.permanent = True
-    return jsonify({"authenticated": True, **AuthService(db.session).public_user(user)})
+    return jsonify(_start_session(user))
+
+
+@auth_blueprint.post("/register")
+def register():
+    payload = validate_request(RegisterRequest, request.get_json(silent=True))
+    user = _auth_service().register_organisation(
+        payload.organisation_name, str(payload.email), payload.password, _client_ip()
+    )
+    return jsonify({"verification_required": True, "email": user.email}), 202
+
+
+@auth_blueprint.post("/verify-email")
+def verify_email():
+    payload = validate_request(VerifyEmailRequest, request.get_json(silent=True))
+    user = _auth_service().verify_email(str(payload.email), payload.code, _client_ip())
+    return jsonify(_start_session(user))
+
+
+@auth_blueprint.post("/verification/resend")
+def resend_verification():
+    payload = validate_request(ResendVerificationRequest, request.get_json(silent=True))
+    _auth_service().resend_verification(str(payload.email), _client_ip())
+    return jsonify({"accepted": True}), 202
+
+
+@auth_blueprint.get("/google/config")
+def google_config():
+    return jsonify({"enabled": bool(current_app.config.get("GOOGLE_CLIENT_ID"))})
+
+
+@auth_blueprint.post("/google")
+def google_login():
+    client_id = str(current_app.config.get("GOOGLE_CLIENT_ID") or "").strip()
+    if not client_id:
+        raise ApiError("google_signin_unavailable", "Google sign-in is not configured.", 503)
+    payload = validate_request(GoogleLoginRequest, request.get_json(silent=True))
+    claims = _verify_google_credential(payload.credential, client_id)
+    user = AuthService(db.session).authenticate_google(
+        email=claims["email"], google_sub=claims["sub"],
+        organisation_name=payload.organisation_name, ip=_client_ip(),
+    )
+    return jsonify(_start_session(user))
 
 
 @auth_blueprint.post("/logout")
@@ -159,7 +264,7 @@ def list_users():
 @require_role("admin")
 def create_user():
     payload = validate_request(CreateUserRequest, request.get_json(silent=True))
-    service = AuthService(db.session)
+    service = _auth_service()
     user = service.create_user(g.current_user, str(payload.email), payload.password,
                                payload.role, set(payload.site_ids), _client_ip())
     return jsonify(service.public_user(user)), 201

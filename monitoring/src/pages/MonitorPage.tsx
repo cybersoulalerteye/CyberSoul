@@ -18,10 +18,6 @@ const fullTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle:
 const ageSeconds = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
 const ago = (seconds: number) => seconds < 60 ? `${seconds}s ago` : `${Math.floor(seconds / 60)}m ago`;
 
-function PipelineQueue({ running, queued, failed }: { running: number; queued: number; failed: number }) {
-  return <div className="monitor-job-counts"><span><i className="monitor-dot monitor-dot--running" />{running} running</span><span><i className="monitor-dot monitor-dot--queued" />{queued} queued</span><span><i className="monitor-dot monitor-dot--failed" />{failed} failed</span></div>;
-}
-
 function QueueRows({ incidents }: { incidents: IncidentSummary[] }) {
   if (!incidents.length) return <EmptyState icon={<Siren size={20} />} title="No incidents need attention" description="The active incident queue is clear." action={<Link className="button button--secondary button--sm" to="/incidents">View incidents</Link>} />;
   return <div className="monitor-queue-table-wrap"><table className="monitor-queue-table"><thead><tr><th scope="col">Time</th><th scope="col">Site</th><th scope="col">Type</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Action</span></th></tr></thead><tbody>{incidents.map((incident) => <tr key={incident.id}><td><time dateTime={incident.created_at}>{time.format(new Date(incident.created_at))}</time></td><td>{incident.site_name}</td><td><span>{incident.type}</span><small>{incident.id}</small></td><td><span className={`monitor-priority monitor-priority--${incident.priority}`}><i />{priorityText[incident.priority]}</span></td><td><Badge variant={incident.status} /></td><td><Link className="text-link" to={`/incidents/${encodeURIComponent(incident.id)}`}>Review</Link></td></tr>)}</tbody></table></div>;

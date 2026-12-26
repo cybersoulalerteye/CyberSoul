@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="320" viewBox="0 0 1440 320" role="img" aria-labelledby="title desc">
+  <title id="title">CyberSoul AlertEye</title>
+  <desc id="desc">A maroon, rose, and gold abstract operations banner with signal rings and dashboard panels.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#240812"/>
+      <stop offset=".32" stop-color="#4A1026"/>
+      <stop offset=".68" stop-color="#792443"/>
+      <stop offset="1" stop-color="#A94463"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#D9829B" stop-opacity=".08"/>
+      <stop offset=".55" stop-color="#E6A15A" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#F3C86B" stop-opacity=".62"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF5F0" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#FFF5F0" stop-opacity=".045"/>
+    </linearGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+  <rect width="1440" height="320" rx="28" fill="url(#bg)"/>
+  <circle cx="1140" cy="155" r="138" fill="#F0A566" opacity=".16" filter="url(#soft)"/>
+  <path d="M0 258C190 210 330 308 520 260s286-125 458-67 248 102 462 30v97H0z" fill="url(#glow)"/>
+  <g fill="none" stroke="#F6D8C8" stroke-opacity=".22">
+    <circle cx="1192" cy="145" r="92" stroke-width="1.5"/>
+    <circle cx="1192" cy="145" r="66" stroke-width="1.5"/>
+    <circle cx="1192" cy="145" r="38" stroke-width="1.5"/>
+  </g>
+  <circle cx="1192" cy="145" r="9" fill="#F4C66A"/>
+  <g transform="translate(1010 54)" fill="url(#card)" stroke="#FFE7DC" stroke-opacity=".28">
+    <rect x="0" y="0" width="108" height="60" rx="10"/>
+    <rect x="126" y="0" width="108" height="60" rx="10"/>
+    <rect x="0" y="78" width="234" height="96" rx="10"/>
+    <path d="M20 132l34-23 34 12 34-25 34 18 42-34" fill="none" stroke="#F3C86B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="20" cy="30" r="6" fill="#E98D9D" stroke="none"/>
+    <circle cx="146" cy="30" r="6" fill="#8FD3BD" stroke="none"/>
+    <path d="M17 45h64M143 45h61" stroke="#FFE7DC" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif" fill="#FFF8F5">
+    <text x="82" y="94" font-size="14" font-weight="700" letter-spacing="4" fill="#F2C46C">CYBERSOUL · RECORDED VIDEO REVIEW</text>
+    <text x="78" y="166" font-size="58" font-weight="750" letter-spacing="-2">AlertEye</text>
+    <text x="82" y="204" font-size="20" fill="#F7DDE2">Operational clarity, evidence traceability, human review.</text>
+    <text x="82" y="267" font-size="13" font-weight="650" letter-spacing="2.5" fill="#F5C2CC">REVIEW</text>
+    <circle cx="157" cy="262" r="3" fill="#F2C46C"/>
+    <text x="174" y="267" font-size="13" font-weight="650" letter-spacing="2.5" fill="#F5C2CC">RESPOND</text>
+    <circle cx="274" cy="262" r="3" fill="#8FD3BD"/>
+    <text x="291" y="267" font-size="13" font-weight="650" letter-spacing="2.5" fill="#F5C2CC">AUDIT</text>
+  </g>
+</svg>

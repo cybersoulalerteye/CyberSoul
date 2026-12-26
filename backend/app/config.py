@@ -48,6 +48,14 @@ def resolve_sample_fps() -> float:
 class BaseConfig:
     FLASK_ENV = "development"
     SECRET_KEY = os.environ.get("SECRET_KEY")
+    GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+    SMTP_PORT = _integer("SMTP_PORT", 587)
+    SMTP_SENDER = os.environ.get("SMTP_SENDER", "").strip()
+    SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip()
+    SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+    SMTP_USE_SSL = _boolean("SMTP_USE_SSL", False)
+    SMTP_STARTTLS = _boolean("SMTP_STARTTLS", True)
     SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", "sqlite:///alerteye.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
@@ -149,6 +157,8 @@ def validate_config(config: dict) -> None:
         raise RuntimeError("DATABASE_URL must use PostgreSQL when FLASK_ENV=pilot")
     if not str(config.get("MEDIA_ROOT", "")).strip():
         raise RuntimeError("MEDIA_ROOT cannot be blank")
+    if not is_integer(config.get("SMTP_PORT")) or not 1 <= config["SMTP_PORT"] <= 65535:
+        raise RuntimeError("SMTP_PORT must be between 1 and 65535")
     if config.get("DETECTOR_BACKEND") not in {"stub", "yolo"}:
         raise RuntimeError("DETECTOR_BACKEND must be either 'stub' or 'yolo'")
     if config["DETECTOR_BACKEND"] == "yolo" and not str(

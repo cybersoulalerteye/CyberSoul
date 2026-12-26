@@ -5,7 +5,6 @@ import { Button, DataProvenanceBadge, Field, Input, SecurityStatusBadge } from "
 import type { SecurityStatus } from "@security/data/securityMock";
 
 const allowed = ["mp4", "mov", "webm"];
-const maxBytes = 250 * 1024 * 1024;
 const formatBytes = (bytes: number) => bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 type Check = { label: string; value: string; status: SecurityStatus; definition: string };
 const rules: Check[] = [

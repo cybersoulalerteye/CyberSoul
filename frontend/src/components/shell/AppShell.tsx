@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Bell, ChevronDown, Command, Search, Shield } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
@@ -12,6 +13,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { Avatar, Breadcrumb } from "../ui";
+import { useAuth } from "../../auth/AuthContext";
 
 const operations = [
   { label: "Live Ops", to: "/monitor", icon: Activity },
@@ -37,6 +39,18 @@ const configuration = [
 ];
 
 function TopBar() {
+  const { user, logout } = useAuth();
+  const [logoutError, setLogoutError] = useState("");
+
+  const signOut = async () => {
+    setLogoutError("");
+    try {
+      await logout();
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : "Could not sign out.");
+    }
+  };
+
   return (
     <header className="topbar">
       <NavLink className="topbar__brand" to="/dashboard" aria-label="AlertEye home">
@@ -44,25 +58,26 @@ function TopBar() {
         <span className="brand-name">AlertEye</span>
       </NavLink>
       <div className="topbar__breadcrumb">
-        <Breadcrumb items={[{ label: "CyberSoul" }, { label: "Operations" }]} />
+        <Breadcrumb items={[{ label: user?.email ?? "Workspace" }, { label: "Operations" }]} />
       </div>
       <label className="global-search">
         <Search size={16} aria-hidden="true" />
         <input aria-label="Search AlertEye" placeholder="Search" />
         <kbd><Command size={11} aria-hidden="true" /> K</kbd>
       </label>
-      <button className="org-switcher" type="button" aria-label="Organization: CyberSoul" title="Organization: CyberSoul">
-        <span className="org-switcher__avatar">C</span>
-        <span className="org-switcher__name">CyberSoul</span>
+      <div className="org-switcher" aria-label={`Role: ${user?.role ?? "unknown"}`} title="Active access role">
+        <span className="org-switcher__avatar">{user?.role.slice(0, 1).toUpperCase()}</span>
+        <span className="org-switcher__name">{user?.role}</span>
         <ChevronDown size={14} aria-hidden="true" />
-      </button>
+      </div>
       <button className="topbar__icon-button" type="button" aria-label="Notifications" title="Notifications">
         <Bell size={17} strokeWidth={1.5} aria-hidden="true" />
       </button>
-      <button className="user-menu" type="button" aria-label="User menu for Alex Morgan" title="User menu">
-        <Avatar name="Alex Morgan" size="sm" />
+      <button className="user-menu" type="button" onClick={signOut} aria-label={`Sign out ${user?.email ?? "user"}`} title="Sign out">
+        <Avatar name={user?.email ?? "User"} size="sm" />
         <ChevronDown size={14} aria-hidden="true" />
       </button>
+      {logoutError && <span className="topbar-error" role="alert">{logoutError}</span>}
     </header>
   );
 }
@@ -101,7 +116,7 @@ function SideNav() {
       </nav>
       <div className="sidenav__footer">
         <span className="sidenav__status-dot" aria-hidden="true" />
-        <span>All systems operational</span>
+        <span>Backend status is not live-verified</span>
       </div>
     </aside>
   );

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 type EmptyStateProps = {
-  icon: ReactNode;
+  icon?: ReactNode;
   title: string;
   description?: string;
   action?: ReactNode;
@@ -10,7 +10,7 @@ type EmptyStateProps = {
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
     <div className="empty-state">
-      <div className="empty-state__icon" aria-hidden="true">{icon}</div>
+      {icon && <div className="empty-state__icon" aria-hidden="true">{icon}</div>}
       <h2 className="empty-state__title">{title}</h2>
       {description && <p className="empty-state__description">{description}</p>}
       {action && <div className="empty-state__action">{action}</div>}

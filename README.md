@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/alerteye-readme-banner.svg" alt="CyberSoul AlertEye — recorded video review, operational clarity, and evidence traceability" width="100%">
+
 # CyberSoul AlertEye
 
 **Recorded-video incident review and operational monitoring**
@@ -8,17 +10,19 @@
 ![Frontend](https://img.shields.io/badge/frontend-React%20%2B%20TypeScript-842A4A?style=for-the-badge)
 ![Backend](https://img.shields.io/badge/backend-Flask-9B3A5A?style=for-the-badge)
 ![Video boundary](https://img.shields.io/badge/video-recorded%20evidence%20only-54152A?style=for-the-badge)
+![Human review](https://img.shields.io/badge/review-human%20in%20the%20loop-2C806A?style=for-the-badge)
+![Traceability](https://img.shields.io/badge/provenance-audited-D18A35?style=for-the-badge)
 
 *A human-reviewed workflow for recorded evidence: detections become explainable incident candidates, operators review them, and teams track the resulting work.*
+
+🔴 **Prototype** &nbsp; 🟠 **Pilot controls required** &nbsp; 🟢 **Human-reviewed workflow** &nbsp; 🟣 **Planned integrations**
 
 </div>
 
 > [!IMPORTANT]
 > AlertEye is a prototype. It processes uploaded recorded video; live camera ingestion is not established. Detection output is not a finding of intent or wrongdoing. Operators review incident candidates, and the product makes no detector quality or prevention claim. Do not use this prototype as a life-safety notification system or with real customer footage without the required deployment, privacy, security, and operational controls.
 
-
-
-## Contents
+## 🧭 Contents
 
 - [What AlertEye does](#what-alerteye-does)
 - [Project status and trust boundaries](#project-status-and-trust-boundaries)
@@ -38,7 +42,7 @@
 - [Contributing](#contributing)
 - [License](#license)
 
-## What AlertEye does
+## 👁️ What AlertEye does
 
 AlertEye is an operational review workspace for recorded video evidence. A user uploads a clip, a background worker samples frames and runs a detector, and transparent rules can group detections into a candidate incident. Operators can assign, label, investigate, resolve, and audit that work. Monitoring pages show queue and processing state; security pages show implemented controls and requirements honestly.
 
@@ -52,7 +56,7 @@ The core workflow is designed around traceability:
 6. An operator reviews the candidate and records a label and actions.
 7. Incident, evidence-access, configuration, and export activity is audited.
 
-## Project status and trust boundaries
+## 🚦 Project status and trust boundaries
 
 | Area | Current state |
 | --- | --- |
@@ -67,7 +71,7 @@ The core workflow is designed around traceability:
 | Security posture | The API reports controls and requirements. `Configured` is not a certification or deployment attestation. |
 | Evaluation | Offline and internal. Reports require dataset/method context and do not generalize automatically. |
 
-## Capabilities
+## 🧩 Capabilities
 
 ### Frontend workspace
 
@@ -85,7 +89,7 @@ The Security UI covers posture overview, authentication, encryption, footage ret
 
 The Monitoring UI covers live operations (operational queue state), source processing health, jobs, alert review labels, event feed, site activity, handover, system health, and notification delivery status. Monitoring is not a detector-quality dashboard.
 
-## Application routes
+## 🗺️ Application routes
 
 All routes are served by the frontend app shell. Authenticated pages redirect unsigned-in users to `/login`.
 
@@ -97,14 +101,14 @@ All routes are served by the frontend app shell. Authenticated pages redirect un
 | Security | `/security`, `/security/auth`, `/security/encryption`, `/security/footage`, `/security/uploads`, `/security/tenancy`, `/security/audit`, `/security/recovery`, `/security/integrations` |
 | Developer preview | `/dev/components` |
 
-### Main API surface
+### 🔌 Main API surface
 
 The backend API is rooted at `/api`:
 
 | Resource | Purpose |
 | --- | --- |
 | `/api/health` | Application and database liveness. |
-| `/api/auth/*`, `/api/users` | Login/session, current identity, password changes, and admin user operations. |
+| `/api/auth/*`, `/api/users` | Sign-up, sign-in, email OTP verification, Google sign-in, sessions, password changes, and admin user operations. |
 | `/api/sources` | Site-scoped recorded-video source references. |
 | `/api/evidence` | Upload, list, metadata, private media stream, and reviewed deletion requests. |
 | `/api/jobs` | Processing status and retry of failed jobs. |
@@ -116,7 +120,7 @@ The backend API is rooted at `/api`:
 
 See [backend/API.md](backend/API.md) for the current API contract, filters, response details, and product boundaries.
 
-## Architecture
+## 🏗️ Architecture
 
 ```text
 CyberSoul repository
@@ -145,7 +149,7 @@ workers → detector adapter → detections → rule engine → incident candida
 - **Workers** claim jobs, update progress, and persist detections and failures.
 - **Adapters** isolate local media storage, YOLO/stub detection, and tracking.
 
-## Recorded-video workflow
+## 🎞️ Recorded-video workflow
 
 1. **Upload:** `POST /api/evidence` accepts MP4, MOV, or WebM, checks the container signature, rejects invalid names and oversized content, and creates a `video_assets` row plus a queued job transactionally. `MAX_UPLOAD_MB` defaults to 250.
 2. **Private storage:** the original filename is metadata only. Disk/object keys are generated and not returned by the API. Every media request re-authenticates and checks organisation/site scope; responses are private and non-cacheable.
@@ -157,7 +161,7 @@ workers → detector adapter → detections → rule engine → incident candida
 8. **Review and audit:** an operator labels and handles the candidate. Resolution requires a review label. Mutations, views, exports, and media access write audit records.
 9. **Retry and provenance:** explicit retry creates a new job while preserving history and the original `model_id`. Job and incident records can be traced through the append-only model registry.
 
-### Model registry and evaluation
+### 🧪 Model registry and evaluation
 
 `backend/ml/models/registry.json` tracks metadata, including the deterministic `stub-v1`. Model weights are not committed. Non-stub models must be placed under `backend/ml/models/`, registered with a versioned identifier, match their stored SHA-256, and link to a completed internal evaluation report before uploads can queue against them.
 
@@ -174,7 +178,7 @@ python -m scripts.model_registry register `
 
 The evaluation harness is an offline tool. Its report records dataset identity, permissions, labels, thresholds, method, results, and limitations. Reports are internal-only by default. A result is not a general product claim.
 
-## Data model
+## 🗃️ Data model
 
 Core relational entities include:
 
@@ -189,7 +193,7 @@ Core relational entities include:
 
 Timestamps are UTC. Application queries apply site/organisation scope. SQLite supports development and tests; PostgreSQL is the controlled-pilot target. Database-level row security and production-grade tenant isolation remain required work.
 
-## Technology
+## 🛠️ Technology
 
 | Layer | Technologies |
 | --- | --- |
@@ -201,7 +205,7 @@ Timestamps are UTC. Application queries apply site/organisation scope. SQLite su
 | Validation | pytest, Ruff, mypy, TypeScript build |
 | Serving direction | Gunicorn behind a TLS-terminating reverse proxy; separate video and retention workers |
 
-## Run locally
+## 🚀 Run locally
 
 Prerequisites: Node.js/npm, Python 3.11 or newer, and Git. Video processing additionally needs the optional vision dependencies and a usable OpenCV video backend. Run the frontend and backend in separate terminals.
 
@@ -260,7 +264,7 @@ python -m app.workers.retention
 
 The retention worker handles the configured raw-detection retention policy and records worker-task status. Media retention eligibility and reviewed deletion are separate processes; do not treat the retention period as an automatic unreviewed deletion permission.
 
-## Configuration
+## ⚙️ Configuration
 
 The full variable reference is in [backend/.env.example](backend/.env.example) and [backend/README-10-config-security-deployment-testing.md](backend/README-10-config-security-deployment-testing.md).
 
@@ -283,7 +287,7 @@ The full variable reference is in [backend/.env.example](backend/.env.example) a
 
 Other variables configure tracker, detector input size/device, worker polling/progress, logging, backup posture, uncertain-resolution behavior, and app version. Read the linked full configuration reference before deploying.
 
-## Database and migrations
+## 🧱 Database and migrations
 
 Migrations are managed through Flask-Migrate/Alembic. Do not modify a deployed schema by hand.
 
@@ -301,7 +305,7 @@ python -m scripts.seed
 
 See the [schema reference](backend/README-02-database-schema.md), [database strategy](database/README-01-database-strategy.md), [backup and lifecycle guide](database/README-08-backups-restore-data-lifecycle.md), [query conventions](database/README-09-indexes-performance-query-conventions.md), and [tenant isolation plan](database/README-10-multi-tenancy-row-level-isolation.md).
 
-## Workers and maintenance tools
+## 🧰 Workers and maintenance tools
 
 | Command (run from `backend/`) | Use |
 | --- | --- |
@@ -317,7 +321,7 @@ See the [schema reference](backend/README-02-database-schema.md), [database stra
 
 Backups, restore evidence, retention, and integrity scheduling must be reviewed for the target environment. The repository does not assert that a production restore has been performed.
 
-## Testing
+## ✅ Testing
 
 Run checks from `backend/`:
 
@@ -336,7 +340,7 @@ npm run build
 
 CI configuration lives in `.github/workflows/`. Passing migration CI is not a production deployment or security certification.
 
-## Security and privacy
+## 🔐 Security and privacy
 
 - Keep `.env`, signing keys, model files, footage, customer manifests, and evaluation reports out of Git.
 - Use only footage with documented permission and apply the retention and deletion policy for the deployment.
@@ -348,7 +352,7 @@ CI configuration lives in `.github/workflows/`. Passing migration CI is not a pr
 - MFA, SSO, production identity, PostgreSQL row-level security, verified TLS termination, encrypted backup storage, and operational monitoring require additional configuration or implementation.
 - Do not use incident candidates as autonomous accusations or punitive actions. Human review remains part of the operational workflow.
 
-## Documentation map
+## 📚 Documentation map
 
 | Guide | What it covers |
 | --- | --- |
@@ -373,10 +377,10 @@ CI configuration lives in `.github/workflows/`. Passing migration CI is not a pr
 | [Monitoring module](monitoring/README.md) | Operator monitoring UI structure and trust copy. |
 | [Contributing](CONTRIBUTING.md) | Database change workflow and repository conventions. |
 
-## Contributing
+## 🤝 Contributing
 
 Open an issue or pull request with the change and its scope. For database work, update the SQLAlchemy model, create and inspect an Alembic migration, preserve SQLite/PostgreSQL portability, update the schema docs, and run the relevant checks. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
+## 📄 License
 
 See [LICENSE](LICENSE).

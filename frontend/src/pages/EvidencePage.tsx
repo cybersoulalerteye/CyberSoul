@@ -14,14 +14,14 @@ import {
 } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button, EmptyState, Field, Input, Modal, Select, Textarea } from "../components/ui";
-import { initialMockEvidence, type EvidenceRecord, type EvidenceStatus } from "../data/evidenceMock";
-import { updateMockIncidentStore, type IncidentSummary } from "../data/incidentsMock";
+import { type EvidenceRecord, type EvidenceStatus } from "../data/evidenceMock";
+import { apiRequest, jsonBody } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
 
 const MAX_FILE_SIZE = 250 * 1024 * 1024;
 const allowedExtensions = [".mp4", ".mov", ".webm"];
 const allowedMimeTypes = ["video/mp4", "video/quicktime", "video/webm"];
 const evidenceStatuses: EvidenceStatus[] = ["queued", "processing", "ready", "failed"];
-const sites = ["North Campus", "Harbor Site", "West Yard", "East Annex"];
 const numberFormat = new Intl.NumberFormat("en-US");
 const byteFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const localTimestamp = new Intl.DateTimeFormat("en-US", {
@@ -43,10 +43,18 @@ const utcTimestamp = new Intl.DateTimeFormat("en-US", {
 });
 
 type UploadContext = {
+  site_id: string;
   site_name: string;
+  source_id: string | null;
   source_name: string;
-  captured_at: string;
+  captured_at: string | null;
   notes: string;
+};
+
+type SourceOption = {
+  id: string;
+  site_id: string;
+  label: string;
 };
 
 function isEvidenceStatus(value: unknown): value is EvidenceStatus {
@@ -83,7 +91,8 @@ function StatusBadge({ status }: { status: EvidenceStatus }) {
   );
 }
 
-function EvidenceTimestamp({ value }: { value: string }) {
+function EvidenceTimestamp({ value }: { value: string | null }) {
+  if (!value) return <span className="evidence-muted">—</span>;
   const date = new Date(value);
   return (
     <time className="evidence-time" dateTime={value} title={`UTC ${utcTimestamp.format(date)}`}>
@@ -105,75 +114,124 @@ function validateFile(file: File): string | null {
 
 function parseUploadResponse(value: unknown, file: File, context: UploadContext): EvidenceRecord {
   const body = asRecord(value);
-  if (!body || typeof body.id !== "string" || !body.id.trim() || !isEvidenceStatus(body.status)) {
+  if (!body || typeof body.id !== "string" || !body.id.trim() || body.status !== "queued") {
     throw new Error("The evidence service returned an invalid upload response.");
   }
-  if (body.processing_log !== undefined &&
-      (!Array.isArray(body.processing_log) || !body.processing_log.every((entry) => typeof entry === "string"))) {
-    throw new Error("The evidence service returned an invalid processing log.");
+  if (typeof body.job_id !== "string") {
+    throw new Error("The evidence service did not return a processing job.");
   }
   return {
     id: body.id,
+    site_id: context.site_id,
+    source_id: context.source_id,
     file_name: file.name,
     site_name: context.site_name,
     source_name: context.source_name,
     captured_at: context.captured_at,
-    uploaded_at: typeof body.uploaded_at === "string" ? body.uploaded_at : new Date().toISOString(),
+    uploaded_at: new Date().toISOString(),
     notes: context.notes,
-    duration_seconds: typeof body.duration_seconds === "number" ? body.duration_seconds : null,
+    duration_seconds: null,
     size_bytes: file.size,
-    status: body.status,
-    processing_log: body.processing_log as string[] | undefined ?? ["Upload received"],
+    status: "queued",
+    processing_log: ["Upload received"],
     linked_incident_id: null,
-    preview_url: typeof body.preview_url === "string" ? body.preview_url : undefined,
-    error_reason: typeof body.error_reason === "string" ? body.error_reason : undefined,
-    retry_supported: body.retry_supported === true,
+    retry_job_id: body.job_id,
     origin: "api",
   };
 }
 
-function parseDetailResponse(value: unknown, previous: EvidenceRecord): EvidenceRecord {
+function parseDetailResponse(
+  value: unknown,
+  previous: EvidenceRecord,
+  sitesById: Map<string, string>,
+  sourcesById: Map<string, SourceOption>,
+): EvidenceRecord {
   const body = asRecord(value);
-  if (!body || body.id !== previous.id || !isEvidenceStatus(body.status)) {
+  const asset = asRecord(body?.evidence);
+  if (!asset || asset.id !== previous.id || !isEvidenceStatus(asset.status)) {
     throw new Error("The evidence service returned invalid detail data.");
   }
-  if (body.processing_log !== undefined &&
-      (!Array.isArray(body.processing_log) || !body.processing_log.every((entry) => typeof entry === "string"))) {
-    throw new Error("The evidence service returned an invalid processing log.");
-  }
-  let linkedIncidentId = previous.linked_incident_id;
-  if (body.incidents !== undefined) {
-    if (!Array.isArray(body.incidents)) throw new Error("The evidence service returned invalid linked incidents.");
-    const linkedIds = body.incidents.map((incident) => {
-      if (typeof incident === "string") return incident;
-      const item = asRecord(incident);
-      if (!item || typeof item.id !== "string") throw new Error("The evidence service returned invalid linked incidents.");
-      return item.id;
-    });
-    linkedIncidentId = linkedIds[0] ?? null;
-  }
+  const jobs = Array.isArray(body?.jobs) ? body.jobs.map(asRecord) : [];
+  const latestJob = jobs.find((job) => job !== null);
+  const incidents = Array.isArray(body?.incidents) ? body.incidents.map(asRecord) : [];
+  const sourceId = typeof asset.source_id === "string" ? asset.source_id : null;
+  const siteId = typeof asset.site_id === "string" ? asset.site_id : previous.site_id;
+  const source = sourceId ? sourcesById.get(sourceId) : undefined;
+  const linkedIncident = incidents.find((incident) => incident && typeof incident.id === "string");
+  const log = latestJob && Array.isArray(latestJob.warnings)
+    ? latestJob.warnings.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const jobFailed = latestJob?.status === "failed";
   return {
     ...previous,
-    status: body.status,
-    processing_log: body.processing_log as string[] | undefined ?? previous.processing_log,
-    linked_incident_id: linkedIncidentId,
-    duration_seconds: typeof body.duration_seconds === "number" ? body.duration_seconds : previous.duration_seconds,
-    preview_url: typeof body.preview_url === "string" ? body.preview_url : undefined,
-    error_reason: typeof body.error_reason === "string" ? body.error_reason : undefined,
-    retry_supported: body.retry_supported === true,
+    site_id: siteId,
+    source_id: sourceId,
+    file_name: typeof asset.original_name === "string" ? asset.original_name : previous.file_name,
+    site_name: siteId ? sitesById.get(siteId) ?? "Unknown site" : previous.site_name,
+    source_name: source?.label ?? "Uploaded file",
+    captured_at: typeof asset.captured_at === "string" ? asset.captured_at : null,
+    uploaded_at: typeof asset.created_at === "string" ? asset.created_at : previous.uploaded_at,
+    notes: typeof asset.notes === "string" ? asset.notes : "",
+    duration_seconds: typeof asset.duration_s === "number" ? asset.duration_s : null,
+    size_bytes: typeof asset.size_bytes === "number" ? asset.size_bytes : previous.size_bytes,
+    status: asset.status,
+    processing_log: log.length ? log : [`Processing ${asset.status}`],
+    linked_incident_id: linkedIncident && typeof linkedIncident.id === "string"
+      ? linkedIncident.id : null,
+    preview_url: asset.status === "ready" ? `/api/evidence/${encodeURIComponent(previous.id)}/media` : undefined,
+    error_reason: typeof latestJob?.error_code === "string" ? latestJob.error_code : undefined,
+    retry_supported: jobFailed && typeof latestJob?.id === "string",
+    retry_job_id: typeof latestJob?.id === "string" ? latestJob.id : undefined,
   };
 }
 
-async function requestEvidenceDetail(item: EvidenceRecord, signal: AbortSignal) {
-  const response = await fetch(`/api/evidence/${encodeURIComponent(item.id)}`, { signal });
-  if (!response.ok) throw new Error(`Could not load evidence details (HTTP ${response.status}).`);
-  let data: unknown;
-  try {
-    data = await response.json();
-  } catch {
-    throw new Error("The evidence service returned invalid JSON.");
+function parseEvidenceList(
+  value: unknown,
+  sitesById: Map<string, string>,
+  sourcesById: Map<string, SourceOption>,
+): EvidenceRecord[] {
+  const body = asRecord(value);
+  if (!Array.isArray(body?.evidence)) {
+    throw new Error("The evidence service returned an invalid evidence list.");
   }
-  return parseDetailResponse(data, item);
+  return body.evidence.map((entry) => {
+    const asset = asRecord(entry);
+    if (!asset || typeof asset.id !== "string" || !isEvidenceStatus(asset.status)) {
+      throw new Error("The evidence service returned invalid evidence data.");
+    }
+    const siteId = typeof asset.site_id === "string" ? asset.site_id : "";
+    const sourceId = typeof asset.source_id === "string" ? asset.source_id : null;
+    const source = sourceId ? sourcesById.get(sourceId) : undefined;
+    const createdAt = typeof asset.created_at === "string" ? asset.created_at : new Date(0).toISOString();
+    return {
+      id: asset.id,
+      site_id: siteId,
+      source_id: sourceId,
+      file_name: typeof asset.original_name === "string" ? asset.original_name : "Uploaded evidence",
+      site_name: sitesById.get(siteId) ?? "Unknown site",
+      source_name: source?.label ?? "Uploaded file",
+      captured_at: typeof asset.captured_at === "string" ? asset.captured_at : null,
+      uploaded_at: createdAt,
+      notes: typeof asset.notes === "string" ? asset.notes : "",
+      duration_seconds: typeof asset.duration_s === "number" ? asset.duration_s : null,
+      size_bytes: typeof asset.size_bytes === "number" ? asset.size_bytes : 0,
+      status: asset.status,
+      processing_log: ["Evidence uploaded"],
+      linked_incident_id: null,
+      preview_url: asset.status === "ready" ? `/api/evidence/${encodeURIComponent(asset.id)}/media` : undefined,
+      origin: "api",
+    };
+  });
+}
+
+async function requestEvidenceDetail(
+  item: EvidenceRecord,
+  signal: AbortSignal,
+  sitesById: Map<string, string>,
+  sourcesById: Map<string, SourceOption>,
+) {
+  const data = await apiRequest<unknown>(`/api/evidence/${encodeURIComponent(item.id)}`, { signal });
+  return parseDetailResponse(data, item, sitesById, sourcesById);
 }
 
 function getUploadError(xhr: XMLHttpRequest) {
@@ -181,7 +239,8 @@ function getUploadError(xhr: XMLHttpRequest) {
   if (xhr.status === 0) return "Could not reach the evidence service. Check your connection and try again.";
   try {
     const body = asRecord(JSON.parse(xhr.responseText));
-    if (typeof body?.message === "string") return body.message;
+    const error = asRecord(body?.error);
+    if (typeof error?.message === "string") return error.message;
   } catch {
     return `Upload failed (HTTP ${xhr.status}).`;
   }
@@ -384,8 +443,12 @@ function EvidenceDrawer({
 export function EvidencePage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const directUploadRoute = location.pathname === "/evidence/upload";
-  const [items, setItems] = useState(initialMockEvidence);
+  const [items, setItems] = useState<EvidenceRecord[]>([]);
+  const [sources, setSources] = useState<SourceOption[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
   const [statusFilter, setStatusFilter] = useState<EvidenceStatus | "">("");
   const [siteFilter, setSiteFilter] = useState("");
   const [dateFilter, setDateFilter] = useState("");
@@ -393,7 +456,7 @@ export function EvidencePage() {
   const [uploadStep, setUploadStep] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
-  const [site, setSite] = useState(sites[0]);
+  const [site, setSite] = useState("");
   const [source, setSource] = useState("");
   const [capturedAt, setCapturedAt] = useState(() => localDateTimeValue(new Date()));
   const [notes, setNotes] = useState("");
@@ -405,16 +468,55 @@ export function EvidencePage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [createIncidentOpen, setCreateIncidentOpen] = useState(false);
+  const [creatingIncident, setCreatingIncident] = useState(false);
+  const [createIncidentError, setCreateIncidentError] = useState("");
   const [retrying, setRetrying] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const xhrRef = useRef<XMLHttpRequest | null>(null);
 
+  const sites = user?.sites ?? [];
+  const sitesById = useMemo(() => new Map(sites.map((item) => [item.id, item.name])), [sites]);
+  const sourcesById = useMemo(() => new Map(sources.map((item) => [item.id, item])), [sources]);
+  const availableSources = useMemo(
+    () => sources.filter((item) => item.site_id === site),
+    [sources, site],
+  );
   const selected = items.find((item) => item.id === selectedId) ?? null;
   const filteredItems = useMemo(() => items.filter((item) => (
     (!statusFilter || item.status === statusFilter) &&
-    (!siteFilter || item.site_name === siteFilter) &&
+    (!siteFilter || item.site_id === siteFilter) &&
     (!dateFilter || item.uploaded_at.slice(0, 10) === dateFilter)
   )), [items, statusFilter, siteFilter, dateFilter]);
+
+  const refreshLibrary = useCallback(async () => {
+    const [evidenceResponse, sourcesResponse] = await Promise.all([
+      apiRequest<unknown>("/api/evidence?limit=200"),
+      apiRequest<{ sources: SourceOption[] }>("/api/sources"),
+    ]);
+    if (!Array.isArray(sourcesResponse.sources)) {
+      throw new Error("The source service returned an invalid source list.");
+    }
+    const sourceMap = new Map(sourcesResponse.sources.map((item) => [item.id, item]));
+    setSources(sourcesResponse.sources);
+    setItems(parseEvidenceList(evidenceResponse, sitesById, sourceMap));
+    setListError("");
+  }, [sitesById]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    setListLoading(true);
+    void refreshLibrary().catch((error: unknown) => {
+      if (active) setListError(error instanceof Error ? error.message : "Could not load evidence.");
+    }).finally(() => {
+      if (active) setListLoading(false);
+    });
+    return () => { active = false; };
+  }, [refreshLibrary, user]);
+
+  useEffect(() => {
+    if (!site && sites.length > 0) setSite(sites[0].id);
+  }, [site, sites]);
 
   useEffect(() => {
     if (directUploadRoute) setUploadOpen(true);
@@ -451,7 +553,7 @@ export function EvidencePage() {
       if (refreshing) return;
       refreshing = true;
       try {
-        const updated = await requestEvidenceDetail(selected, controller.signal);
+        const updated = await requestEvidenceDetail(selected, controller.signal, sitesById, sourcesById);
         if (!active) return;
         currentStatus = updated.status;
         setItems((current) => current.map((item) => item.id === updated.id ? updated : item));
@@ -480,7 +582,7 @@ export function EvidencePage() {
       stopPolling();
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [selected?.id, selected?.origin]);
+  }, [selected?.id, selected?.origin, sitesById, sourcesById]);
 
   useEffect(() => () => xhrRef.current?.abort(), []);
 
@@ -488,7 +590,7 @@ export function EvidencePage() {
     setUploadStep(0);
     setFile(null);
     setFileError("");
-    setSite(sites[0]);
+    setSite(sites[0]?.id ?? "");
     setSource("");
     setCapturedAt(localDateTimeValue(new Date()));
     setNotes("");
@@ -525,18 +627,22 @@ export function EvidencePage() {
   };
 
   const startUpload = () => {
-    if (!file || uploading || !capturedAtIsValid) return;
+    const selectedSite = sites.find((item) => item.id === site);
+    if (!file || uploading || !capturedAtIsValid || !selectedSite) return;
+    const selectedSource = availableSources.find((item) => item.id === source);
     const context: UploadContext = {
-      site_name: site,
-      source_name: source.trim(),
+      site_id: selectedSite.id,
+      site_name: selectedSite.name,
+      source_id: selectedSource?.id ?? null,
+      source_name: selectedSource?.label ?? "Uploaded file",
       captured_at: new Date(capturedAt).toISOString(),
       notes: notes.trim(),
     };
     const formData = new FormData();
     formData.append("file", file);
-    formData.append("site", context.site_name);
-    formData.append("source", context.source_name);
-    formData.append("captured_at", context.captured_at);
+    formData.append("site_id", context.site_id);
+    if (context.source_id) formData.append("source_id", context.source_id);
+    if (context.captured_at) formData.append("captured_at", context.captured_at);
     formData.append("notes", context.notes);
 
     const xhr = new XMLHttpRequest();
@@ -570,6 +676,9 @@ export function EvidencePage() {
         const uploaded = parseUploadResponse(payload, file, context);
         setItems((current) => [uploaded, ...current]);
         setUploadComplete(true);
+        void refreshLibrary().catch((error: unknown) => {
+          setListError(error instanceof Error ? error.message : "Could not refresh the evidence list.");
+        });
       } catch (error) {
         setUploadError(error instanceof Error ? error.message : "Could not read the upload response.");
       }
@@ -602,19 +711,12 @@ export function EvidencePage() {
   const closeDetails = useCallback(() => setSelectedId(null), []);
 
   const retryProcessing = async () => {
-    if (!selected || !selected.retry_supported || retrying) return;
+    if (!selected?.retry_job_id || !selected.retry_supported || retrying) return;
     setRetrying(true);
     setDetailError("");
     try {
-      const response = await fetch(`/api/evidence/${encodeURIComponent(selected.id)}/retry`, { method: "POST" });
-      if (!response.ok) throw new Error(`Could not retry processing (HTTP ${response.status}).`);
-      let payload: unknown;
-      try {
-        payload = await response.json();
-      } catch {
-        throw new Error("The evidence service returned invalid JSON.");
-      }
-      const updated = parseDetailResponse(payload, selected);
+      await apiRequest<unknown>(`/api/jobs/${encodeURIComponent(selected.retry_job_id)}/retry`, { method: "POST" });
+      const updated = await requestEvidenceDetail(selected, new AbortController().signal, sitesById, sourcesById);
       setItems((current) => current.map((item) => item.id === updated.id ? updated : item));
     } catch (error) {
       setDetailError(error instanceof Error ? error.message : "Could not retry evidence processing.");
@@ -625,30 +727,37 @@ export function EvidencePage() {
 
   const capturedAtIsValid = capturedAt !== "" && !Number.isNaN(new Date(capturedAt).getTime());
 
-  const confirmCreateIncident = () => {
-    if (!selected || selected.status !== "ready" || selected.linked_incident_id) return;
-    const existing = updateMockIncidentStore((current) => {
-      let sequence = 3000;
-      while (current.some((item) => item.id === `INC-${String(sequence).padStart(4, "0")}`)) sequence += 1;
-      const incident: IncidentSummary = {
-        id: `INC-${String(sequence).padStart(4, "0")}`,
-        created_at: new Date().toISOString(),
-        site_name: selected.site_name,
-        source_name: selected.source_name,
-        type: `Evidence review: ${selected.file_name}`,
-        priority: "medium",
-        priority_reason: "Created by an operator from uploaded evidence",
-        status: "new",
-        review_label: null,
-        owner_name: null,
-      };
-      return [...current, incident];
-    });
-    const incident = existing[existing.length - 1];
-    setItems((current) => current.map((item) =>
-      item.id === selected.id ? { ...item, linked_incident_id: incident.id } : item,
-    ));
-    setCreateIncidentOpen(false);
+  const confirmCreateIncident = async () => {
+    if (!selected?.site_id || selected.status !== "ready" || selected.linked_incident_id || creatingIncident) return;
+    setCreatingIncident(true);
+    setCreateIncidentError("");
+    try {
+      const clipEnd = selected.duration_seconds && selected.duration_seconds > 0
+        ? Math.min(selected.duration_seconds, 1)
+        : 1;
+      const response = await apiRequest<{ incident: { id: string } }>("/api/incidents", {
+        method: "POST",
+        body: jsonBody({
+          site_id: selected.site_id,
+          source_id: selected.source_id ?? null,
+          video_asset_id: selected.id,
+          clip_start_s: 0,
+          clip_end_s: clipEnd,
+          type: "restricted_zone_intrusion",
+        }),
+      });
+      if (!response.incident || typeof response.incident.id !== "string") {
+        throw new Error("The incident service returned an invalid response.");
+      }
+      setItems((current) => current.map((item) =>
+        item.id === selected.id ? { ...item, linked_incident_id: response.incident.id } : item,
+      ));
+      setCreateIncidentOpen(false);
+    } catch (error) {
+      setCreateIncidentError(error instanceof Error ? error.message : "Could not create the incident.");
+    } finally {
+      setCreatingIncident(false);
+    }
   };
 
   const clearFilters = () => {
@@ -669,7 +778,7 @@ export function EvidencePage() {
   ) : uploadStep === 1 ? (
     <>
       <Button variant="secondary" onClick={() => setUploadStep(0)}><ChevronLeft size={15} aria-hidden="true" />Back</Button>
-      <Button variant="primary" disabled={!site || !source.trim() || !capturedAtIsValid} onClick={() => setUploadStep(2)}>Review upload<ChevronRight size={15} aria-hidden="true" /></Button>
+      <Button variant="primary" disabled={!site || !capturedAtIsValid} onClick={() => setUploadStep(2)}>Review upload<ChevronRight size={15} aria-hidden="true" /></Button>
     </>
   ) : uploadError ? (
     <>
@@ -691,7 +800,7 @@ export function EvidencePage() {
           <p>Upload and review recorded video evidence.</p>
         </div>
         <div className="evidence-heading__actions">
-          <span className="prototype-badge"><span aria-hidden="true" />Prototype data</span>
+          <span className="prototype-badge"><span aria-hidden="true" />Recorded uploads</span>
           <Button variant="primary" onClick={openUpload}><Upload size={15} aria-hidden="true" />Upload evidence</Button>
         </div>
       </div>
@@ -712,7 +821,7 @@ export function EvidencePage() {
               <span className="sr-only">Site</span>
               <Select aria-label="Filter by site" value={siteFilter} onChange={(event) => setSiteFilter(event.currentTarget.value)}>
                 <option value="">All sites</option>
-                {sites.map((siteName) => <option value={siteName} key={siteName}>{siteName}</option>)}
+                {sites.map((siteOption) => <option value={siteOption.id} key={siteOption.id}>{siteOption.name}</option>)}
               </Select>
             </label>
             <label>
@@ -730,7 +839,10 @@ export function EvidencePage() {
           </div>
         </div>
 
-        {items.length === 0 ? (
+        {listError && <p className="evidence-inline-error" role="alert">{listError}</p>}
+        {listLoading ? (
+          <p className="evidence-detail-loading" role="status">Loading evidence…</p>
+        ) : items.length === 0 ? (
           <EmptyState
             icon={<FileVideo2 size={20} strokeWidth={1.5} />}
             title="No evidence uploaded yet."
@@ -817,12 +929,17 @@ export function EvidencePage() {
         {uploadStep === 1 && !uploadComplete && (
           <div className="evidence-context-form">
             <Field label="Site" id="evidence-site">
-              <Select id="evidence-site" value={site} onChange={(event) => setSite(event.currentTarget.value)}>
-                {sites.map((siteName) => <option value={siteName} key={siteName}>{siteName}</option>)}
+              <Select id="evidence-site" value={site} onChange={(event) => { setSite(event.currentTarget.value); setSource(""); }}>
+                {sites.map((siteOption) => <option value={siteOption.id} key={siteOption.id}>{siteOption.name}</option>)}
               </Select>
             </Field>
-            <Field label="Source / camera label" id="evidence-source">
-              <Input id="evidence-source" value={source} onChange={(event) => setSource(event.currentTarget.value)} placeholder="e.g. North Gate · Cam 04" />
+            <Field label="Registered source (optional)" id="evidence-source">
+              <Select id="evidence-source" value={source} onChange={(event) => setSource(event.currentTarget.value)}>
+                <option value="">Uploaded file / unknown source</option>
+                {availableSources.map((sourceOption) => (
+                  <option value={sourceOption.id} key={sourceOption.id}>{sourceOption.label}</option>
+                ))}
+              </Select>
             </Field>
             <Field label="Captured at" id="evidence-captured-at">
               <Input id="evidence-captured-at" type="datetime-local" value={capturedAt} onChange={(event) => setCapturedAt(event.currentTarget.value)} />
@@ -838,8 +955,8 @@ export function EvidencePage() {
             <dl>
               <div><dt>File</dt><dd>{file?.name}</dd></div>
               <div><dt>Size</dt><dd>{file ? formatBytes(file.size) : "—"}</dd></div>
-              <div><dt>Site</dt><dd>{site}</dd></div>
-              <div><dt>Source</dt><dd>{source}</dd></div>
+              <div><dt>Site</dt><dd>{sitesById.get(site) ?? "—"}</dd></div>
+              <div><dt>Source</dt><dd>{availableSources.find((item) => item.id === source)?.label ?? "Uploaded file / unknown source"}</dd></div>
               <div><dt>Captured at</dt><dd>{capturedAt ? localTimestamp.format(new Date(capturedAt)) : "—"}</dd></div>
               {notes && <div><dt>Notes</dt><dd>{notes}</dd></div>}
             </dl>
@@ -886,13 +1003,16 @@ export function EvidencePage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateIncidentOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={confirmCreateIncident}>Create incident</Button>
+            <Button variant="primary" disabled={creatingIncident} onClick={() => void confirmCreateIncident()}>
+              {creatingIncident ? "Creating…" : "Create incident"}
+            </Button>
           </>
         }
       >
         <p className="evidence-create-confirm-copy">
-          An operator-confirmed incident will be created from {selected?.file_name}. The evidence will be linked after you confirm.
+          This will record an operator-reviewed restricted zone intrusion from {selected?.file_name}. The evidence will be linked to the incident.
         </p>
+        {createIncidentError && <p className="evidence-inline-error" role="alert">{createIncidentError}</p>}
       </Modal>
     </div>
   );

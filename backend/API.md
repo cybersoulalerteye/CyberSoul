@@ -5,6 +5,23 @@ This API uses JSON errors shaped as
 [README 10](README-10-config-security-deployment-testing.md) for deployment
 configuration and readiness status.
 
+## Account registration and verification
+
+| Method | Route | Access | Behavior |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Public | Creates an organisation and unverified administrator; sends a six-digit email OTP; returns 202 |
+| `POST` | `/api/auth/verify-email` | Public | Accepts `{ "email": "...", "code": "123456" }`; verifies the account and sets the session cookie |
+| `POST` | `/api/auth/verification/resend` | Public | Accepts `{ "email": "..." }`; sends another code when eligible, with a generic 202 response |
+| `POST` | `/api/auth/login` | Public | Requires correct password and a verified email |
+
+Email addresses are case-insensitively unique across the whole database, with
+both application checks and a database unique index. New passwords need at
+least 12 characters, uppercase and lowercase letters, a number, and a symbol;
+whitespace is rejected. OTPs expire after 10 minutes, permit five attempts,
+and have a 60-second resend cooldown. Configure SMTP in the backend environment
+before enabling email/password registration. Google sign-in accepts Google's
+verified email claim as proof of email ownership.
+
 ## Liveness and posture
 
 | Method | Route | Access | Behavior |

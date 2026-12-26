@@ -174,6 +174,7 @@ class VideoAssetRepository:
                 VideoAsset.size_bytes,
                 VideoAsset.duration_s,
                 VideoAsset.captured_at,
+                VideoAsset.notes,
                 VideoAsset.status,
                 VideoAsset.created_at,
             )).order_by(VideoAsset.created_at.desc(), VideoAsset.id.desc()).limit(limit)

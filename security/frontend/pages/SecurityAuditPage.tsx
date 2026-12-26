@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Download, ExternalLink, X } from "lucide-react";
+import { Download, ExternalLink } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, DataProvenanceBadge, Modal, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@frontend/components/ui";
 import { getSecurityAuditRecords, securityAuditActionLabels, type SecurityAuditRecord } from "@security/data/securityAuditMock";
@@ -11,7 +11,7 @@ const utcTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyl
 function setParam(params: URLSearchParams, key: string, value: string) { const next = new URLSearchParams(params); if (value) next.set(key, value); else next.delete(key); next.delete("page"); return next; }
 function objectHref(item: SecurityAuditRecord) { return item.deleted || !item.object_exists ? null : item.object_type === "incident" ? `/incidents?incident=${encodeURIComponent(item.object_id)}` : item.object_type === "evidence" ? `/evidence?item=${encodeURIComponent(item.object_id)}` : null; }
 function exportCsv(items: SecurityAuditRecord[]) {
-  const quote = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+  const quote = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
   const rows = [["Time (UTC)", "User", "Role", "Action", "Object type", "Object", "Site", "Details"], ...items.map((item) => [item.timestamp, item.user, item.role, securityAuditActionLabels[item.action], item.object_type, item.deleted ? `${item.object_id} [deleted]` : item.object_id, item.site, item.details])];
   const url = URL.createObjectURL(new Blob(["\uFEFF", rows.map((row) => row.map(quote).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a"); a.href = url; a.download = "security-audit.csv"; a.click(); URL.revokeObjectURL(url);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button, DataProvenanceBadge, EmptyState, Select } from "@frontend/components/ui";
 import { initialMockEvidence } from "@frontend/data/evidenceMock";

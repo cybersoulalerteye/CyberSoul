@@ -2,10 +2,12 @@ export type EvidenceStatus = "queued" | "processing" | "ready" | "failed";
 
 export type EvidenceRecord = {
   id: string;
+  site_id?: string;
+  source_id?: string | null;
   file_name: string;
   site_name: string;
   source_name: string;
-  captured_at: string;
+  captured_at: string | null;
   uploaded_at: string;
   notes: string;
   duration_seconds: number | null;
@@ -16,6 +18,7 @@ export type EvidenceRecord = {
   preview_url?: string;
   error_reason?: string;
   retry_supported?: boolean;
+  retry_job_id?: string;
   origin: "prototype" | "api";
 };
 

@@ -46,6 +46,8 @@ _ACTION_MAP = {
     "site_assignments_changed": "permission_change",
     "user_active_changed": "permission_change",
     "user_created": "permission_change",
+    "email_verification_requested": "permission_change",
+    "email_verified": "permission_change",
 }
 _OBJECT_TYPE_MAP = {
     "audit_export": "org",

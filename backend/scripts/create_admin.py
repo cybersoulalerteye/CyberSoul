@@ -10,12 +10,15 @@ from app import create_app
 from app.extensions import db
 from app.models import Organisation, User
 from app.repositories.auth import AuditRepository
+from app.schemas.auth import validate_strong_password
 from app.services.auth import AuthService
 
 
 def create_admin(organisation_name: str, email: str, password: str) -> None:
-    if len(password) < 12 or len(password.encode("utf-8")) > 72:
-        raise ValueError("Password must be at least 12 characters and at most 72 UTF-8 bytes.")
+    try:
+        validate_strong_password(password)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
     try:
         normalized_email = str(TypeAdapter(EmailStr).validate_python(email)).lower()
     except ValidationError as exc:
@@ -57,7 +60,7 @@ def main() -> None:
     parser.add_argument("--organisation", required=True, help="Name for the new organisation")
     parser.add_argument("--email", required=True, help="Administrator email address")
     args = parser.parse_args()
-    password = getpass("New administrator password (12+ characters): ")
+    password = getpass("New administrator password (12+ chars, upper/lower, number, symbol): ")
     confirmation = getpass("Confirm password: ")
     if password != confirmation:
         parser.error("Passwords do not match.")

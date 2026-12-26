@@ -14,6 +14,7 @@ from ..models import (
     Evidence,
     Incident,
     IncidentAction,
+    ProcessingJob,
     Rule,
     RuleVersion,
     Site,
@@ -151,6 +152,7 @@ class IncidentService:
             raise ApiError("not_found", "Site not found.", 404)
 
         detections: list[Detection] = []
+        processing_job: ProcessingJob | None = None
         if detection_ids:
             detections = self.detections.get_group_for_sites(detection_ids, site_ids)
             if len(detections) != len(set(detection_ids)):
@@ -159,9 +161,10 @@ class IncidentService:
             if len(asset_ids) != 1:
                 raise ApiError("invalid_detection_group", "Detections must belong to one recorded asset.", 422)
             video_asset_id = next(iter(asset_ids))
-            jobs = self.jobs.for_assets(
-                {item.processing_job_id for item in detections}, asset_ids
-            )
+            detection_job_ids = {item.processing_job_id for item in detections}
+            if len(detection_job_ids) != 1:
+                raise ApiError("invalid_detection_group", "Detections must come from one processing job.", 422)
+            jobs = self.jobs.for_assets(detection_job_ids, asset_ids)
             job_by_id = {item.id: item for item in jobs}
             if any(
                 item.processing_job_id not in job_by_id
@@ -170,6 +173,7 @@ class IncidentService:
                 for item in detections
             ):
                 raise ApiError("unaccepted_detections", "Detections must come from completed processing jobs.", 422)
+            processing_job = job_by_id[next(iter(detection_job_ids))]
             frames = [float(item.frame_ts_s) for item in detections]
             start = min(frames)
             end = max(frames)
@@ -192,6 +196,16 @@ class IncidentService:
             raise ApiError("invalid_evidence", "Recorded evidence does not belong to this site.", 422)
         if asset.status != "ready":
             raise ApiError("invalid_evidence", "Recorded evidence is not ready for review.", 422)
+        if processing_job is None:
+            processing_job = self.session.scalar(
+                select(ProcessingJob)
+                .where(ProcessingJob.video_asset_id == asset.id,
+                       ProcessingJob.status == "completed")
+                .order_by(ProcessingJob.completed_at.desc().nullslast(), ProcessingJob.id.desc())
+                .limit(1)
+            )
+        if processing_job is None:
+            raise ApiError("processing_job_required", "Incident provenance requires a completed processing job.", 409)
         if detections and clip_start_s is not None and clip_end_s == clip_start_s:
             clip_end_s = (
                 min(clip_start_s + 0.001, float(asset.duration_s))
@@ -241,6 +255,8 @@ class IncidentService:
             site_id=site_id,
             source_id=source_id,
             video_asset_id=asset.id,
+            processing_job_id=processing_job.id,
+            model_id=processing_job.model_id,
             rule_id=rule.id,
             rule_version=rule.version,
             type=incident_type,
@@ -267,12 +283,16 @@ class IncidentService:
                 "detection_ids": [str(item.id) for item in detections],
                 "rule_id": str(rule.id),
                 "rule_version": rule.version,
+                "processing_job_id": str(processing_job.id),
+                "model_id": processing_job.model_id,
                 "priority_factors": explanation["factors"],
                 "priority_reason": priority_reason,
             }, to_value="new")
             self._audit(actor, incident, "incident.created", ip, {
                 "status": "new", "priority": incident.priority, "rule_id": str(rule.id),
                 "rule_version": rule.version,
+                "processing_job_id": str(processing_job.id),
+                "model_id": processing_job.model_id,
             })
             self._commit()
         except IntegrityError as exc:
@@ -432,6 +452,8 @@ class IncidentService:
             "site_id": str(incident.site_id),
             "source_id": str(incident.source_id) if incident.source_id else None,
             "video_asset_id": str(incident.video_asset_id) if incident.video_asset_id else None,
+            "processing_job_id": str(incident.processing_job_id) if incident.processing_job_id else None,
+            "model_id": incident.model_id,
             "rule_id": str(incident.rule_id) if incident.rule_id else None,
             "rule_version": incident.rule_version,
             "priority_factors": incident.priority_factors_json,

@@ -58,6 +58,24 @@ Approval removes stored media irreversibly while retaining database metadata and
 audit history. A deletion request is not complete until its status is
 `completed`. Media access remains private and site-authorized.
 
+## Evidence sources and upload context
+
+`GET /api/sources` returns only registered sources visible to the signed-in
+user; `site_id` may be supplied to narrow the results. Evidence uploads require
+the selected site's UUID, not its display name. Optional `source_id` must
+belong to that site. Optional `captured_at` must include a timezone, and
+reviewer `notes` are limited to 1,000 characters. These fields are persisted
+with the asset and returned by the evidence metadata/list endpoints.
+
+Retry processing with `POST /api/jobs/{job_id}/retry`; retries are job-scoped
+and preserve the failed job's history. Evidence metadata includes the related
+job and incident records. Job and incident responses include `model_id`, which
+resolves to the append-only metadata in `ml/models/registry.json`. Detection
+provenance resolves through its processing job. Existing records without a
+recoverable job use `unknown-legacy-v1`. Provenance identifies the recorded
+processing path and does not make a quality claim. The private media route is
+`GET /api/evidence/{asset_id}/media`.
+
 ## Explicit product boundaries
 
 This backend does not claim production-grade AI detection, model accuracy,

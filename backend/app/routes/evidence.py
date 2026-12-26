@@ -102,13 +102,20 @@ def upload_evidence():
         raise ApiError("invalid_upload", "A file is required.", 422)
     fields = _validate(EvidenceUploadFields, request.form.to_dict())
     max_bytes = int(current_app.config["MAX_UPLOAD_MB"]) * 1024 * 1024
-    asset, job = _service().upload(
+    service = _service()
+    model_id = service.resolve_model_id(
+        str(current_app.config["DETECTOR_BACKEND"]),
+        current_app.config.get("DETECTOR_MODEL_PATH"),
+    )
+    asset, job = service.upload(
         _actor(), _allowed_sites(), site_id=fields.site_id, source_id=fields.source_id,
+        captured_at=fields.captured_at, notes=fields.notes,
         stream=uploaded.stream, original_name=uploaded.filename, max_bytes=max_bytes,
-        storage=current_app.extensions["evidence_storage"], ip=_ip(),
+        storage=current_app.extensions["evidence_storage"], ip=_ip(), model_id=model_id,
     )
     return jsonify({
         "id": str(asset.id), "status": "queued", "job_id": str(job.id),
+        "model_id": job.model_id,
     }), 202
 
 

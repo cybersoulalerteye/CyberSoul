@@ -20,6 +20,7 @@ from app.models import (
     User,
     UserSite,
     VideoAsset,
+    VideoSource,
     WorkerTask,
 )
 from app.services.retention import RetentionService
@@ -105,6 +106,46 @@ def test_upload_creates_queued_asset_and_job_atomically(evidence_app):
         stored = evidence_app.extensions["evidence_storage"].open(asset.storage_key)
         with stored:
             assert stored.read() == MP4_HEADER
+
+
+def test_upload_persists_capture_time_and_notes(evidence_app):
+    user_id, _org_id, site_id, _other_site = create_operator(evidence_app)
+    client = evidence_app.test_client()
+    sign_in(client, user_id)
+    captured_at = datetime.now(timezone.utc).isoformat()
+
+    response = client.post("/api/evidence", data={
+        "site_id": str(site_id),
+        "captured_at": captured_at,
+        "notes": "Review entry at north gate.",
+        "file": (BytesIO(MP4_HEADER), "review.mp4"),
+    }, content_type="multipart/form-data")
+
+    assert response.status_code == 202
+    asset_id = response.get_json()["id"]
+    metadata = client.get(f"/api/evidence/{asset_id}")
+    assert metadata.status_code == 200
+    assert metadata.get_json()["evidence"]["captured_at"] == captured_at
+    assert metadata.get_json()["evidence"]["notes"] == "Review entry at north gate."
+
+
+def test_source_list_is_limited_to_assigned_sites(evidence_app):
+    user_id, _org_id, site_id, other_site_id = create_operator(evidence_app)
+    with evidence_app.app_context():
+        db.session.add_all([
+            VideoSource(site_id=site_id, label="Allowed source", type="file", protocol="upload"),
+            VideoSource(site_id=other_site_id, label="Hidden source", type="file", protocol="upload"),
+        ])
+        db.session.commit()
+    client = evidence_app.test_client()
+    sign_in(client, user_id)
+
+    response = client.get("/api/sources")
+
+    assert response.status_code == 200
+    assert [item["label"] for item in response.get_json()["sources"]] == ["Allowed source"]
+    forbidden = client.get(f"/api/sources?site_id={other_site_id}")
+    assert forbidden.status_code == 403
 
 
 def test_disguised_upload_is_rejected_without_database_rows(evidence_app):

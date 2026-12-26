@@ -26,6 +26,7 @@ from ..detection.adapters import (
 from ..models import Detection, ProcessingJob, Site, User, VideoAsset, WorkerHeartbeat
 from ..repositories.auth import AuditRepository
 from ..services.rule_evaluation import RuleEvaluationService
+from ..services.model_registry import ModelRegistry
 from ..storage.adapters import EvidenceStorage
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,8 @@ class VideoJobWorker:
         self.progress_every = max(1, progress_every)
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
         self._detector_instance = None
+        self._detector_instances: dict[str, Any] = {}
+        self.model_registry = ModelRegistry()
         if sample_fps <= 0 or max_attempts < 1:
             raise ValueError("Worker sample rate and max attempts must be positive")
 
@@ -70,7 +73,8 @@ class VideoJobWorker:
             self._heartbeat(None)
             return False
         logger.info("processing_job_claimed", extra={"job_id": str(job.id), "asset_id": str(job.video_asset_id),
-                                                      "attempt": job.attempts, "worker_id": self.worker_id})
+                                                      "attempt": job.attempts, "model_id": job.model_id,
+                                                      "worker_id": self.worker_id})
         try:
             self._process(job.id)
             return True
@@ -127,7 +131,7 @@ class VideoJobWorker:
 
         self.session.execute(delete(Detection).where(Detection.processing_job_id == job.id))
         self.session.commit()
-        detector = self._detector()
+        detector = self._detector(job.model_id)
         tracker = self._tracker()
         extension = Path(asset.filename).suffix.lower()
         if extension not in {".mp4", ".mov", ".webm"}:
@@ -242,7 +246,8 @@ class VideoJobWorker:
             object_id=str(job.id), user_id=job.requested_by_user_id,
             org_id=site.org_id if site else None, ip=None,
             details={"frames_processed": frames_processed, "sampled_frames": sampled_frames,
-                     "detection_count": detections_count, "warnings": sorted(warnings)},
+                     "detection_count": detections_count, "warnings": sorted(warnings),
+                     "model_id": job.model_id},
         )
         self._heartbeat(None)
         self.session.commit()
@@ -253,7 +258,7 @@ class VideoJobWorker:
             if actor:
                 try:
                     result = RuleEvaluationService(self.session).evaluate_asset(
-                        actor, {asset.site_id}, asset.id,
+                        actor, {asset.site_id}, asset.id, processing_job_id=job.id,
                     )
                     incidents_created = sum(int(item["created"]) for item in result)
                 except Exception as exc:
@@ -275,6 +280,7 @@ class VideoJobWorker:
                                                          "frames_processed": frames_processed,
                                                          "sampled_frames": sampled_frames,
                                                          "detections": detections_count,
+                                                         "model_id": job.model_id,
                                                          "incidents_created": incidents_created,
                                                          "warnings": sorted(warnings),
                                                          "worker_id": self.worker_id})
@@ -289,15 +295,18 @@ class VideoJobWorker:
                 raise WorkerFailure("tracker_unavailable") from exc
         raise WorkerFailure("tracker_unavailable")
 
-    def _detector(self):
-        if self._detector_instance is not None:
+    def _detector(self, model_id: str = "stub-v1"):
+        if model_id == "stub-v1" and self._detector_instance is not None:
             return self._detector_instance
+        if model_id in self._detector_instances:
+            return self._detector_instances[model_id]
         try:
-            if self.detector_backend == "stub":
-                self._detector_instance = StubDetector(self.detector_fixture_path)
-            elif self.detector_backend == "yolo":
-                self._detector_instance = YoloDetector(
-                    self.detector_model_path, conf=self.detector_conf,
+            spec = self.model_registry.model_spec(model_id)
+            if spec.get("format") == "stub":
+                detector = StubDetector(self.detector_fixture_path)
+            elif spec.get("format") in {"onnx", "pt", "openvino"}:
+                detector = YoloDetector(
+                    spec["resolved_path"], conf=self.detector_conf,
                     device=self.detector_device, imgsz=self.detector_imgsz,
                 )
             else:
@@ -306,7 +315,10 @@ class VideoJobWorker:
             if isinstance(exc, WorkerFailure):
                 raise
             raise WorkerFailure("detector_unavailable") from exc
-        return self._detector_instance
+        self._detector_instances[model_id] = detector
+        if model_id == "stub-v1":
+            self._detector_instance = detector
+        return detector
 
     @staticmethod
     def _validate_detections(values: Any) -> list[dict]:

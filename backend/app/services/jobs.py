@@ -38,6 +38,7 @@ class JobService:
             status="queued",
             progress_pct=0,
             requested_by_user_id=actor.id,
+            model_id=job.model_id,
         )
         try:
             self.session.add(retry)
@@ -53,6 +54,7 @@ class JobService:
                 details={
                     "previous_attempts": job.attempts,
                     "new_job_id": str(retry.id),
+                    "model_id": retry.model_id,
                 },
             )
             self.session.commit()
@@ -65,6 +67,7 @@ class JobService:
     def serialize(job: ProcessingJob) -> dict:
         return {
             "id": str(job.id), "video_asset_id": str(job.video_asset_id),
+            "model_id": job.model_id,
             "status": job.status, "progress_pct": job.progress_pct,
             "attempts": job.attempts, "error_code": job.error_code,
             "warnings": list(job.warnings_json or []),

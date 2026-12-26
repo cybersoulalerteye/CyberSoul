@@ -18,7 +18,8 @@ class RuleEvaluationService:
         self.session = session
 
     def evaluate_asset(self, actor: User, allowed_site_ids: set[UUID], asset_id: UUID,
-                       ip: str | None = None) -> list[dict]:
+                       ip: str | None = None,
+                       processing_job_id: UUID | None = None) -> list[dict]:
         asset = self.session.scalar(select(VideoAsset).where(
             VideoAsset.id == asset_id, VideoAsset.site_id.in_(allowed_site_ids),
             VideoAsset.deleted_at.is_(None), VideoAsset.status == "ready",
@@ -33,9 +34,20 @@ class RuleEvaluationService:
         )
         if rule is None:
             return []
+        if processing_job_id is None:
+            processing_job_id = self.session.scalar(
+                select(ProcessingJob.id)
+                .where(ProcessingJob.video_asset_id == asset.id,
+                       ProcessingJob.status == "completed")
+                .order_by(ProcessingJob.completed_at.desc().nullslast(), ProcessingJob.id.desc())
+                .limit(1)
+            )
+        if processing_job_id is None:
+            return []
         rows = list(self.session.scalars(
             select(Detection).join(ProcessingJob, Detection.processing_job_id == ProcessingJob.id)
-            .where(Detection.video_asset_id == asset.id, ProcessingJob.status == "completed")
+            .where(Detection.video_asset_id == asset.id, ProcessingJob.status == "completed",
+                   ProcessingJob.id == processing_job_id)
             .order_by(Detection.frame_ts_s)
         ))
         tracked_detections: list[TrackedDetection] = [

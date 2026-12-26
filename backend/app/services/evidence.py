@@ -26,6 +26,7 @@ from ..repositories.incidents import (
 )
 from ..storage.adapters import EvidenceStorage
 from .media_deletion import remove_asset_media
+from .model_registry import ModelRegistry
 from .incidents import IncidentService
 
 ALLOWED_EXTENSIONS = {"mp4", "mov", "webm"}
@@ -48,6 +49,13 @@ class EvidenceService:
                                    "download": download})
         self._commit()
 
+    @staticmethod
+    def resolve_model_id(detector_backend: str, detector_model_path: str | None) -> str:
+        try:
+            return ModelRegistry().resolve_active(detector_backend, detector_model_path)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ApiError("model_not_registered", "Configured detector model is not registered for processing.", 503) from exc
+
     def upload(
         self,
         actor: User,
@@ -55,11 +63,14 @@ class EvidenceService:
         *,
         site_id: UUID,
         source_id: UUID | None,
+        captured_at: datetime | None,
+        notes: str | None,
         stream: BinaryIO,
         original_name: str,
         max_bytes: int,
         storage: EvidenceStorage,
         ip: str | None,
+        model_id: str = "stub-v1",
     ) -> tuple[VideoAsset, ProcessingJob]:
         self._require_operator(actor)
         if site_id not in site_ids:
@@ -91,10 +102,12 @@ class EvidenceService:
                 storage_key=media_key,
                 original_name=sanitized_name,
                 size_bytes=size_bytes,
+                captured_at=captured_at,
+                notes=notes.strip() if notes else None,
                 status="queued",
             )
             job = ProcessingJob(video_asset_id=asset_id, status="queued", progress_pct=0,
-                                requested_by_user_id=actor.id)
+                                requested_by_user_id=actor.id, model_id=model_id)
             self.session.add(asset)
             self.session.flush()
             self.session.add(job)
@@ -103,12 +116,12 @@ class EvidenceService:
                 action="evidence.uploaded", object_type="evidence", object_id=str(asset_id),
                 user_id=actor.id, org_id=actor.org_id, ip=ip,
                 details={"site_id": str(site_id), "size_bytes": size_bytes,
-                         "status": "queued"},
+                         "status": "queued", "model_id": job.model_id},
             )
             self.audit.record(
                 action="processing_job.queued", object_type="processing_job", object_id=str(job.id),
                 user_id=actor.id, org_id=actor.org_id, ip=ip,
-                details={"video_asset_id": str(asset_id)},
+                details={"video_asset_id": str(asset_id), "model_id": job.model_id},
             )
             self.session.commit()
             return asset, job
@@ -139,6 +152,7 @@ class EvidenceService:
         return {
             "evidence": self.serialize_asset(asset),
             "jobs": [{"id": str(job.id), "status": job.status,
+                      "model_id": job.model_id,
                       "progress_pct": job.progress_pct,
                       "attempts": job.attempts, "error_code": job.error_code,
                       "warnings": list(job.warnings_json or []),
@@ -294,6 +308,7 @@ class EvidenceService:
             "original_name": asset.original_name, "size_bytes": asset.size_bytes,
             "duration_s": float(asset.duration_s) if asset.duration_s is not None else None,
             "captured_at": asset.captured_at.isoformat() if asset.captured_at else None,
+            "notes": asset.notes,
             "status": asset.status, "created_at": asset.created_at.isoformat(),
         }
 

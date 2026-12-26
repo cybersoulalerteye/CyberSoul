@@ -9,3 +9,4 @@ migrations/versions/__pycache__/
 reports/eval_*.json
 ml/models/*
 !ml/models/.gitkeep
+!ml/models/registry.json

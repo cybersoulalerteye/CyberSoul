@@ -14,7 +14,8 @@ The worker polls queued jobs, starting with one worker by default. Set
 `WORKER_CONCURRENCY` to increase the number of polling threads. A database row
 lock plus a conditional status update claims a job once. Claiming increments
 `attempts`, records `started_at`, moves the asset to Processing, and updates the
-worker heartbeat.
+worker heartbeat. Each queued job also pins a registry `model_id`; retries use
+that same version. See [ML README 09](ml/README-09-model-registry-provenance.md).
 
 ## Processing pipeline
 
@@ -65,7 +66,8 @@ Failures use stable codes such as `unreadable_video`, `detector_unavailable`,
 until `WORKER_MAX_ATTEMPTS` (default 3) is reached, then stay Failed. A
 site-authorized operator, manager, or admin can explicitly retry a Failed job
 with `POST /api/jobs/:id/retry`; that action is audited and creates a new job
-row for the same asset. The failed job and its attempts remain in history.
+row for the same asset with the same `model_id`. Job responses and evidence
+metadata expose the pinned model version. The failed job and its attempts remain in history.
 Automatic worker retries continue on the same job row and increment its
 `attempts`. Reprocessing clears earlier detections for that job before adding
 new ones.

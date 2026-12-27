@@ -2,6 +2,81 @@
   min-height: 100vh;
 }
 
+/* AlertEye enterprise operations visual system */
+.topbar {
+  height: 64px;
+  border-bottom-color: #d8e1eb;
+  background: #fff;
+  padding-inline: 28px;
+  box-shadow: 0 2px 10px rgb(24 48 76 / 4%);
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: #e8f3fc;
+  color: #1769aa;
+}
+
+.brand-name { color: #14243b; font-size: 18px; letter-spacing: -.035em; }
+.global-search { height: 38px; border-radius: 9px; background: #f8fafc; }
+.global-search:focus-within { background: #fff; box-shadow: 0 0 0 3px rgb(23 105 170 / 10%); }
+
+.app-shell__body { min-height: calc(100vh - 64px); }
+.sidenav {
+  top: 64px;
+  width: 252px;
+  height: calc(100vh - 64px);
+  flex-basis: 252px;
+  border-right: 1px solid #253a52;
+  background: #14263c;
+  padding: 22px 14px 14px;
+}
+.sidenav__group-label { color: #9baec2; font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+.sidenav__link {
+  min-height: 40px;
+  border-radius: 8px;
+  color: #d1dce8;
+  font-size: 13px;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+.sidenav__link:hover { background: #203852; color: #fff; transform: translateX(2px); }
+.sidenav__link.is-active { background: #e6f2fb; color: #145c95; font-weight: 650; }
+.sidenav__link.is-active svg { color: #1769aa; }
+.sidenav__footer { border-color: #30465e; color: #b7c5d4; }
+.sidenav__status-dot { background: #e8a944; box-shadow: 0 0 0 3px rgb(232 169 68 / 15%); }
+.main-content { padding: 34px 42px 72px; }
+.main-content__inner { max-width: 1440px; }
+.page-heading { align-items: center; margin-bottom: 30px; }
+.page-heading h1 { color: #13243b; font-size: 29px; font-weight: 650; letter-spacing: -.045em; }
+.page-heading p { color: #6b7a8d; font-size: 14px; }
+.metric, .content-section, .monitor-panel, .security-card, .report-card {
+  border-color: #dce4ed;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(31 53 78 / 3%);
+}
+.metric { padding: 19px; }
+.metric strong { color: #14263d; }
+.button--primary, button.button--primary { background: #1769aa; border-color: #1769aa; }
+.button--primary:hover, button.button--primary:hover { background: #0f568f; border-color: #0f568f; }
+.input, input, select, textarea { border-radius: 8px; }
+
+@media (max-width: 1023px) {
+  .sidenav { width: 64px; flex-basis: 64px; padding-inline: 6px; }
+  .sidenav__group-label, .sidenav__link span, .sidenav__footer span:last-child { display: none; }
+  .sidenav__link { justify-content: center; padding-inline: 0; }
+  .main-content { padding-inline: 24px; }
+}
+@media (max-width: 639px) {
+  .topbar { padding-inline: 12px; }
+  .topbar__brand { width: auto; flex-basis: auto; }
+  .topbar__breadcrumb { display: none; }
+  .main-content { padding: 24px 14px 48px; }
+}
+
 .topbar {
   position: sticky;
   z-index: 20;

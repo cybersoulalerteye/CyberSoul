@@ -18,7 +18,7 @@ export function PriorityExplanation({ reason, factors = [] }: { reason: string; 
   return <div className="priority-explanation"><strong>Rule-based priority</strong><p>{reason}</p>{factors.length > 0 && <ul>{factors.map((factor) => <li key={factor}>{factor}</li>)}</ul>}</div>;
 }
 
-export function DataProvenanceBadge({ kind = "Mock" }: { kind?: "Mock" | "Sample" | "Live-tested" }) {
+export function DataProvenanceBadge({ kind = "Mock" }: { kind?: "Mock" | "Sample" | "Live-tested" | "Live data" }) {
   return <span className={`data-provenance data-provenance--${kind.toLowerCase().replace(/-/g, "")}`} title={`Data provenance: ${kind}`}>{kind}</span>;
 }
 
